@@ -154,4 +154,11 @@
 
     <!-- Button to restart SystemUI, within the Restart Options dialog -->
     <string name="global_action_restart_systemui">SystemUI</string>
+
+    <!-- Name of the VoLTE status bar tuner toggle. -->
+    <string name="status_bar_volte_icon_title">VoLTE</string>
+    <!-- Name of the VoNR status bar tuner toggle. -->
+    <string name="status_bar_vonr_icon_title">VoNR</string>
+    <!-- Name of the VoWiFi status bar tuner toggle. -->
+    <string name="status_bar_vowifi_icon_title">VoWiFi</string>
 </resources>
