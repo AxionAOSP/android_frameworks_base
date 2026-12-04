@@ -171,6 +171,21 @@ public class BiometricScheduler<T, U> {
                 }
                 if (mCurrentOperation != null && mCurrentOperation.isFor(mOwner)) {
                     mCurrentOperation = null;
+                    if (clientMonitor instanceof StartUserClient<?, ?> && !success) {
+                        final int failedUserId = clientMonitor.getTargetUserId();
+                        Slog.w(TAG, "StartUserClient failed for user " + failedUserId
+                                + ", aborting pending operations for this user");
+                        while (!mPendingOperations.isEmpty()
+                                && mPendingOperations.getFirst().getTargetUserId()
+                                        == failedUserId) {
+                            final BiometricSchedulerOperation operation =
+                                    mPendingOperations.pollFirst();
+                            if (operation != null) {
+                                Slog.w(TAG, "[Aborting Operation] " + operation);
+                                operation.abort();
+                            }
+                        }
+                    }
                 } else {
                     // can happen if the hal dies and is usually okay
                     // do not unset the current operation that may be newer
