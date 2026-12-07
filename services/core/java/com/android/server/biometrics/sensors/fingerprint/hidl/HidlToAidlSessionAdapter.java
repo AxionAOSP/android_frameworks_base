@@ -101,7 +101,7 @@ public class HidlToAidlSessionAdapter implements ISession {
 
     @Override
     public void removeEnrollments(int[] enrollmentIds) throws RemoteException {
-        if (enrollmentIds.length > 1) {
+        if (enrollmentIds == null || enrollmentIds.length != 1) {
             mSession.get().remove(mUserId, 0);
         } else {
             mSession.get().remove(mUserId, enrollmentIds[0]);
