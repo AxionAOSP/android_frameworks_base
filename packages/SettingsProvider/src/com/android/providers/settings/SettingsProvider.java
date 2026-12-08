@@ -2432,7 +2432,16 @@ public class SettingsProvider extends ContentProvider {
     }
 
     private void enforceSettingReadable(String settingName, int settingsType, int userId) {
-        if (UserHandle.getAppId(Binder.getCallingUid()) < Process.FIRST_APPLICATION_UID) {
+        final int callingAppId = UserHandle.getAppId(Binder.getCallingUid());
+        if (settingsType == SETTINGS_TYPE_SECURE
+                && Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX.equals(settingName)
+                && callingAppId != Process.SYSTEM_UID
+                && callingAppId != Process.ROOT_UID
+                && callingAppId != Process.SHELL_UID) {
+            throw new SecurityException(
+                    "Settings key: <" + settingName + "> is restricted to system_server.");
+        }
+        if (callingAppId < Process.FIRST_APPLICATION_UID) {
             return;
         }
         ApplicationInfo ai = getCallingApplicationInfoOrThrow();

@@ -18,29 +18,49 @@ package com.android.server.spoof;
 import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Process;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.security.trickystore.TrickyStoreService;
 import android.text.TextUtils;
+import android.util.JsonReader;
 import android.util.Slog;
 
 import com.android.internal.os.BackgroundThread;
 import com.android.server.SystemService;
 
+import java.io.StringReader;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-
 public final class AxSpoofManagerService extends SystemService {
     private static final String TAG = "AxSpoofManager";
 
     private static final String VENDING_PACKAGE = "com.android.vending";
     private static final String DROIDGUARD_PROCESS = "com.google.android.gms.unstable";
     private static final String PHOTOS_PACKAGE = "com.google.android.apps.photos";
-
+    private static final String[] GMS_RESTART_PACKAGES = {
+            VENDING_PACKAGE,
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.ims",
+            "com.google.android.contactkeys",
+            "com.google.android.safetycore",
+    };
+    private static final String[] GMS_KILL_PROCESSES = {
+            DROIDGUARD_PROCESS,
+            VENDING_PACKAGE,
+            "com.google.android.gms",
+            "com.google.android.gms.persistent",
+            "com.google.android.gsf",
+    };
     private static final String[] WATCHED_KEYS = {
             Settings.Secure.SPOOF_PIF_CONFIG,
             Settings.Secure.SPOOF_PIF_PHOTOS,
@@ -57,7 +77,7 @@ public final class AxSpoofManagerService extends SystemService {
     private ContentObserver mObserver;
     private volatile boolean mReady;
     private volatile int mUserId = UserHandle.USER_SYSTEM;
-
+    private volatile Set<String> mAllowedKeyboxPackages = Collections.emptySet();
     public AxSpoofManagerService(Context context) {
         super(context);
         mResolver = context.getContentResolver();
@@ -124,7 +144,11 @@ public final class AxSpoofManagerService extends SystemService {
                 } else if (Settings.Secure.SPOOF_PIF_PHOTOS.equals(key)) {
                     restartPhotos();
                 } else if (Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX.equals(key)) {
-                    maybeSeedDefaultTargets(true);
+                    maybeSeedDefaultTargets(false);
+                    restartPifTargets();
+                } else if (Settings.Secure.SPOOF_TRICKYSTORE_TARGET.equals(key)
+                        || Settings.Secure.SPOOF_TRICKYSTORE_PATCH.equals(key)) {
+                    restartPifTargets();
                 }
             }
         };
@@ -147,8 +171,10 @@ public final class AxSpoofManagerService extends SystemService {
         } else {
             mCache.put(key, value);
         }
+        if (Settings.Secure.SPOOF_TRICKYSTORE_TARGET.equals(key)) {
+            mAllowedKeyboxPackages = parseAllowedKeyboxPackages(value);
+        }
     }
-
     private String getCached(String key) {
         return mReady ? mCache.get(key) : readSetting(key);
     }
@@ -194,21 +220,25 @@ public final class AxSpoofManagerService extends SystemService {
         }
     }
 
-    /** Restarts DroidGuard and Play Store so they pick up a new PIF config. */
     private void restartPifTargets() {
         try {
             ActivityManager am = getContext().getSystemService(ActivityManager.class);
             if (am == null) {
                 return;
             }
-            am.forceStopPackageAsUser(VENDING_PACKAGE, mUserId);
-            killProcesses(am, DROIDGUARD_PROCESS, false);
-            killProcesses(am, VENDING_PACKAGE, false);
+            for (String pkg : GMS_RESTART_PACKAGES) {
+                try {
+                    am.forceStopPackageAsUser(pkg, mUserId);
+                } catch (Throwable ignored) {
+                }
+            }
+            for (String proc : GMS_KILL_PROCESSES) {
+                killProcesses(am, proc, false);
+            }
         } catch (Throwable t) {
             Slog.w(TAG, "Failed to restart PIF target processes", t);
         }
     }
-
     /** Restarts Google Photos so it picks up a new Photos spoofing state. */
     private void restartPhotos() {
         try {
@@ -246,6 +276,88 @@ public final class AxSpoofManagerService extends SystemService {
         }
     }
 
+    private static Set<String> parseAllowedKeyboxPackages(String content) {
+        if (content == null || content.trim().isEmpty()) {
+            return Collections.emptySet();
+        }
+        String trimmed = content.trim();
+        Set<String> allowed = new HashSet<>();
+        if (trimmed.startsWith("[")) {
+            try (JsonReader reader = new JsonReader(new StringReader(trimmed))) {
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    reader.beginObject();
+                    String pkg = null;
+                    String mode = "AUTO";
+                    while (reader.hasNext()) {
+                        String key = reader.nextName();
+                        if ("package".equals(key)) {
+                            pkg = reader.nextString();
+                        } else if ("mode".equals(key)) {
+                            mode = reader.nextString();
+                        } else {
+                            reader.skipValue();
+                        }
+                    }
+                    reader.endObject();
+                    if (pkg != null && !pkg.trim().isEmpty()
+                            && !"SKIP".equalsIgnoreCase(mode)) {
+                        allowed.add(pkg.trim());
+                    }
+                }
+                reader.endArray();
+            } catch (Exception e) {
+                Slog.w(TAG, "Failed to parse JSON target list for keybox ACL", e);
+            }
+            return Collections.unmodifiableSet(allowed);
+        }
+        for (String raw : trimmed.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#") || line.endsWith("-")) {
+                continue;
+            }
+            if (line.endsWith("!") || line.endsWith("?")) {
+                line = line.substring(0, line.length() - 1).trim();
+            }
+            if (!line.isEmpty()) {
+                allowed.add(line);
+            }
+        }
+        return Collections.unmodifiableSet(allowed);
+    }
+
+    private boolean canCallerReadKeybox() {
+        final int callingUid = Binder.getCallingUid();
+        final int appId = UserHandle.getAppId(callingUid);
+        if (appId == Process.SYSTEM_UID || appId == Process.ROOT_UID) {
+            return true;
+        }
+        if (UserHandle.getUserId(callingUid) != mUserId) {
+            return false;
+        }
+        Set<String> allowed = mAllowedKeyboxPackages;
+        if (allowed.isEmpty() && !mReady) {
+            allowed = parseAllowedKeyboxPackages(
+                    readSetting(Settings.Secure.SPOOF_TRICKYSTORE_TARGET));
+        }
+        if (allowed.isEmpty()) {
+            return false;
+        }
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            if (pm == null) return false;
+            String[] packages = pm.getPackagesForUid(callingUid);
+            if (packages == null) return false;
+            for (String pkg : packages) {
+                if (TrickyStoreService.XPOSED_PACKAGES.contains(pkg)) continue;
+                if (allowed.contains(pkg)) return true;
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "Failed to verify keybox read access for uid=" + callingUid, t);
+        }
+        return false;
+    }
+
     private final class LocalService implements AxSpoofManagerInternal {
         @Override
         public String getPifConfig() {
@@ -269,6 +381,9 @@ public final class AxSpoofManagerService extends SystemService {
 
         @Override
         public String getTrickyStoreKeyBox() {
+            if (!canCallerReadKeybox()) {
+                return null;
+            }
             return getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
         }
 

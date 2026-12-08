@@ -53,11 +53,13 @@ public class KeyBoxManager {
 
     private volatile Map<String, KeyBox> mKeyboxes = Collections.emptyMap();
 
+    private static final int MAX_KEYBOX_XML_CHARS = 1024 * 1024;
     private static final Pattern PEM_HEADER = Pattern.compile("-----BEGIN ([^-]+)-----");
     private static final Pattern XML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    private static final Pattern UNSAFE_XML_DECL = Pattern.compile(
+            "<!\\s*(?:DOCTYPE|ENTITY)\\b", Pattern.CASE_INSENSITIVE);
     // Remove invisible copy/paste markers before XML and PEM parsing.
     private static final Pattern ZERO_WIDTH = Pattern.compile("[\\u200B-\\u200D\\u2060\\uFEFF]");
-
     /** @hide */
     public static class KeyBox {
         public final KeyPair keyPair;
@@ -130,6 +132,10 @@ public class KeyBoxManager {
      */
     public static String validate(String xmlContent) {
         if (xmlContent == null || xmlContent.trim().isEmpty()) return "Keybox is empty";
+        if (xmlContent.length() > MAX_KEYBOX_XML_CHARS) return "Keybox XML exceeds maximum size";
+        if (UNSAFE_XML_DECL.matcher(xmlContent).find()) {
+            return "Keybox XML contains disallowed DOCTYPE or ENTITY declarations";
+        }
         Map<String, KeyBox> checked = new java.util.HashMap<>();
         return new KeyBoxManager().parseInto(checked, xmlContent)
                 ? null : "Keybox is incomplete or contains invalid key material";
@@ -142,6 +148,11 @@ public class KeyBoxManager {
         boolean rootClosed = false;
 
         try {
+            if (xmlContent.length() > MAX_KEYBOX_XML_CHARS
+                    || UNSAFE_XML_DECL.matcher(xmlContent).find()) {
+                Log.e(TAG, "Rejecting oversized or entity-bearing keybox XML");
+                return false;
+            }
             xmlContent = sanitizeXml(xmlContent);
             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
             XmlPullParser parser = factory.newPullParser();

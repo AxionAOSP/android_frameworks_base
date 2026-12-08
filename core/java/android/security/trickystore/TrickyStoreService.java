@@ -699,7 +699,7 @@ public class TrickyStoreService {
     }
 
     private boolean checkTeeBroken() {
-        final String alias = "TrickyStoreTeeCheck";
+        final String alias = "TrickyStoreTeeCheck-" + java.util.UUID.randomUUID();
         KeyStore ks = null;
         try {
             ks = KeyStore.getInstance("AndroidKeyStore");
@@ -720,7 +720,7 @@ public class TrickyStoreService {
         } catch (Exception e) {
             // A failed probe is not proof of a damaged TEE. Unsupported attestation
             // or unavailable provisioning may produce the same failure.
-            Log.w(TAG, "Attested key generation probe unavailable", e);
+            Log.w(TAG, "Attested key generation probe unavailable: " + e.getMessage());
             return true;
         } finally {
             if (ks != null) {
@@ -731,6 +731,25 @@ public class TrickyStoreService {
                 }
             }
         }
+    }
+
+    public synchronized void noteTeeBroken() {
+        mTeeBroken = Boolean.TRUE;
+        mTeeCheckedAtMs = System.currentTimeMillis();
+        AttestationUtils.setTeeBroken(true);
+    }
+
+    public boolean isAttestationTarget(int callingUid, String[] packages) {
+        if (packages == null) return false;
+        maybeRefreshTargets();
+        for (String pkg : packages) {
+            if (XPOSED_PACKAGES.contains(pkg)) continue;
+            Mode mode = mPackageModes.get(pkg);
+            if (mode == Mode.AUTO || mode == Mode.LEAF_HACK || mode == Mode.GENERATE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean needHack(int callingUid, String[] packages) {
