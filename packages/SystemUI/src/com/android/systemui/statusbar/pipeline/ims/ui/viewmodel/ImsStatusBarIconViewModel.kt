@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.ims.ui.viewmodel
 
+import android.content.Context
 import android.telephony.SubscriptionManager.INVALID_SIM_SLOT_INDEX
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -93,6 +94,7 @@ constructor(
 class VoNrStatusBarIconViewModel
 @Inject
 constructor(
+    context: Context,
     interactor: MobileIconsInteractor,
     imsRepositoryStore: ImsRepositoryStore,
     @Application scope: CoroutineScope,
@@ -102,13 +104,24 @@ constructor(
         imsRepositoryStore = imsRepositoryStore,
         scope = scope,
         iconSet =
-            ImsIconSet(
-                single = R.drawable.ic_nk_vonr,
-                sim1 = R.drawable.ic_nk_vonr1,
-                sim2 = R.drawable.ic_nk_vonr2,
-                dual = R.drawable.ic_nk_vonr12,
-            ),
-        contentDescriptionRes = R.string.accessibility_status_bar_vonr,
+            if (context.resources.getBoolean(R.bool.config_useVo5gIcon)) {
+                ImsIconSet(
+                    single = R.drawable.ic_nk_vo5g,
+                    sim1 = R.drawable.ic_nk_vo5g1,
+                    sim2 = R.drawable.ic_nk_vo5g2,
+                    dual = R.drawable.ic_nk_vo5g12,
+                )
+            } else {
+                ImsIconSet(
+                    single = R.drawable.ic_nk_vonr,
+                    sim1 = R.drawable.ic_nk_vonr1,
+                    sim2 = R.drawable.ic_nk_vonr2,
+                    dual = R.drawable.ic_nk_vonr12,
+                )
+            },
+        contentDescriptionRes =
+            if (context.resources.getBoolean(R.bool.config_useVo5gIcon)) R.string.status_bar_vo5g
+            else R.string.accessibility_status_bar_vonr,
         stateSelector = { it.isVoNrAvailable },
     )
 

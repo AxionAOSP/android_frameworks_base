@@ -18,6 +18,7 @@ package com.android.systemui.tuner;
 import android.os.Bundle;
 
 import androidx.annotation.Nullable;
+import androidx.preference.Preference;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
@@ -31,6 +32,13 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.status_bar_prefs, rootKey);
+        if (getResources().getBoolean(R.bool.config_useVo5gIcon)) {
+            Preference voNr = findPreference("vonr");
+            if (voNr != null) {
+                voNr.setIcon(R.drawable.ic_statusbar_vo5g_tuner);
+                voNr.setTitle(R.string.status_bar_vo5g);
+            }
+        }
     }
 
     @Override
