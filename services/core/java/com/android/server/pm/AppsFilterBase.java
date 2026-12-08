@@ -56,6 +56,7 @@ import com.android.server.utils.WatchedSparseSetArray;
 import java.io.PrintWriter;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -335,20 +336,53 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
             "com.axion."
     };
 
+    private static final Set<String> VISIBLE_USER_ROM_PACKAGES = Set.of(
+            "org.lineageos.camelot",
+            "org.lineageos.aperture",
+            "org.lineageos.etar",
+            "org.lineageos.jelly",
+            "org.lineageos.twelve",
+            "org.lineageos.recorder"
+    );
+
     private static final String[] UNTRUSTED_APP_DOMAINS = {
             ":untrusted_app",
             ":isolated_app",
             ":ephemeral_app"
     };
 
-    private static boolean shouldHideRomPackage(@Nullable PackageStateInternal targetPkgSetting, int callingAppId) {
-        if (targetPkgSetting == null 
+    private static boolean isTrustedCallerSetting(@Nullable Object callingSetting) {
+        if (callingSetting instanceof PackageStateInternal) {
+            final PackageStateInternal ps = (PackageStateInternal) callingSetting;
+            return ps.isSystem() || ps.isPrivileged();
+        }
+        if (callingSetting instanceof SharedUserApi) {
+            final SharedUserApi sharedUser = (SharedUserApi) callingSetting;
+            if (sharedUser.isPrivileged()) {
+                return true;
+            }
+            for (PackageStateInternal ps : sharedUser.getPackageStates()) {
+                if (ps != null && (ps.isSystem() || ps.isPrivileged())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean shouldHideRomPackage(@Nullable PackageStateInternal targetPkgSetting,
+            @Nullable Object callingSetting, int callingAppId) {
+        if (targetPkgSetting == null
                 || callingAppId < Process.FIRST_APPLICATION_UID
-                || callingAppId == targetPkgSetting.getAppId()) {
+                || callingAppId == targetPkgSetting.getAppId()
+                || isTrustedCallerSetting(callingSetting)) {
             return false;
         }
 
         final String packageName = targetPkgSetting.getPackageName();
+        if (VISIBLE_USER_ROM_PACKAGES.contains(packageName)) {
+            return false;
+        }
         boolean isRomPackage = false;
         for (String prefix : ROM_PACKAGE_PREFIXES) {
             if (packageName.startsWith(prefix)) {
@@ -391,11 +425,14 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         }
         try {
             int callingAppId = UserHandle.getAppId(callingUid);
-            
-            if (shouldHideRomPackage(targetPkgSetting, callingAppId)) {
-                return true;
-            }
 
+            if (shouldHideRomPackage(targetPkgSetting, callingSetting, callingAppId)) {
+                final int hiddenTargetUid = UserHandle.getUid(userId, targetPkgSetting.getAppId());
+                if (!isImplicitlyQueryable(callingUid, hiddenTargetUid)
+                        && !isRetainedImplicitlyQueryable(callingUid, hiddenTargetUid)) {
+                    return true;
+                }
+            }
             if (callingAppId < Process.FIRST_APPLICATION_UID
                     || targetPkgSetting.getAppId() < Process.FIRST_APPLICATION_UID
                     || callingAppId == targetPkgSetting.getAppId()) {
