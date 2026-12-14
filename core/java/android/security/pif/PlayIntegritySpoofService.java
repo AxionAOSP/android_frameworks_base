@@ -185,7 +185,7 @@ public final class PlayIntegritySpoofService {
     private volatile boolean mSpoofProps = true;
     private volatile boolean mSpoofProvider = false;
     private volatile boolean mSpoofSignature = false;
-    private volatile boolean mSpoofVendingBuild = false;
+    private volatile boolean mSpoofVendingBuild = true;
     private volatile String mSpoofVendingFinger = "";
     private volatile int mSpoofVendingSdk = 0;
     private volatile boolean mSpoofPhotos = false;
@@ -273,7 +273,7 @@ public final class PlayIntegritySpoofService {
         mSpoofProps = true;
         mSpoofProvider = false;
         mSpoofSignature = false;
-        mSpoofVendingBuild = false;
+        mSpoofVendingBuild = true;
         mSpoofVendingFinger = "";
         mSpoofVendingSdk = 0;
         mDebug = false;
@@ -665,10 +665,11 @@ public final class PlayIntegritySpoofService {
         props.putIfAbsent("sys.usb.config", "mtp");
         props.putIfAbsent("persist.sys.usb.config", "mtp");
 
+        props.putIfAbsent("ro.board.first_api_level", "32");
+
         String initialSdk = resolveDeviceInitialSdk(
                 mBuildFields.get("DEVICE"), mDeviceInitialSdkInt);
         if (initialSdk != null && !initialSdk.isEmpty()) {
-            props.putIfAbsent("ro.board.first_api_level", initialSdk);
             props.putIfAbsent("ro.product.first_api_level", initialSdk);
         }
         putPropIfPresent(props, "ro.build.fingerprint", mBuildFields.get("FINGERPRINT"));
