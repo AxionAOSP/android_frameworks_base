@@ -17,13 +17,16 @@
 package com.android.systemui.ax
 
 import android.database.ExecutorContentObserver
+import android.graphics.drawable.Icon
 import android.os.Binder
 import android.os.Bundle
+import android.os.IBinder
 import android.os.RemoteCallbackList
 import android.os.RemoteException
 import android.os.UserHandle
 import android.util.Log
 import com.android.axion.platform.AxFeatureState
+import com.android.axion.platform.AxPlatformClient
 import com.android.axion.platform.AxPlatformFeature
 import com.android.axion.platform.IAxPlatformCallback
 import com.android.systemui.dagger.SysUISingleton
@@ -32,6 +35,7 @@ import com.android.systemui.util.settings.GlobalSettings
 import com.android.systemui.util.settings.SecureSettings
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 @SysUISingleton
@@ -44,19 +48,96 @@ class AxPlatformStateManager @Inject constructor(
     interface LabelProvider {
         fun getLabel(feature: String): String?
         fun getSecondaryLabel(feature: String, state: Bundle): String?
+        fun getIconRes(feature: String): Int = 0
     }
 
     fun interface StateListener {
         fun onStateChanged(key: String, state: AxFeatureState)
     }
 
-    private val callbacks = RemoteCallbackList<IAxPlatformCallback>()
+    private val remoteCallbackCount = AtomicInteger(0)
+    private val pidCallbackCounts = ConcurrentHashMap<Int, AtomicInteger>()
+    private val callbackPids = ConcurrentHashMap<IBinder, Int>()
+    private val callbacks = object : RemoteCallbackList<IAxPlatformCallback>() {
+        override fun onCallbackDied(callback: IAxPlatformCallback?, cookie: Any?) {
+            callback?.asBinder()?.let { callbackPids.remove(it) }
+            val pid = cookie as? Int
+            if (pid != null) {
+                decrementPid(pid)
+            }
+            if (remoteCallbackCount.decrementAndGet() <= 0) {
+                remoteCallbackCount.set(0)
+                onRemoteClientsEmpty?.invoke()
+            }
+        }
+    }
     private val listeners = ConcurrentHashMap<StateListener, Executor>()
     private val stateCache = ConcurrentHashMap<String, Bundle>()
 
     var labelProvider: LabelProvider? = null
+    var onClientPidDisconnected: ((Int) -> Unit)? = null
+    var onRemoteClientsEmpty: (() -> Unit)? = null
+    @Volatile
     var supportedFeatures: Array<String> = emptyArray()
         internal set
+
+    private fun decrementPid(pid: Int) {
+        val counter = pidCallbackCounts[pid] ?: return
+        if (counter.decrementAndGet() <= 0) {
+            pidCallbackCounts.remove(pid, counter)
+            onClientPidDisconnected?.invoke(pid)
+        }
+    }
+
+    fun updateSupportedFeatures(features: Array<String>) {
+        val previous = supportedFeatures
+        val listChanged = !previous.contentEquals(features)
+        val nextSet = features.toSet()
+        val removed = previous.filterNot { it in nextSet }
+        supportedFeatures = features
+        removed.forEach { feature ->
+            stateCache.remove(feature)
+            val unavailable = Bundle().apply {
+                putString(AxFeatureState.KEY_FEATURE, feature)
+                putBoolean(AxFeatureState.KEY_ENABLED, false)
+                putBoolean(AxFeatureState.KEY_ACTIVE, false)
+                putBoolean(AxFeatureState.KEY_AVAILABLE, false)
+                putInt(AxFeatureState.KEY_TILE_STATE, AxFeatureState.TILE_STATE_UNAVAILABLE)
+            }
+            notifyTransientEvent(feature, unavailable)
+        }
+        if (listChanged) {
+            val event = Bundle().apply {
+                putStringArray("features", features)
+            }
+            notifyTransientEvent(AxPlatformClient.KEY_SUPPORTED_FEATURES, event)
+        }
+    }
+
+    private fun notifyTransientEvent(key: String, bundle: Bundle) {
+        val state = AxFeatureState.fromBundle(bundle)
+        listeners.forEach { (listener, executor) ->
+            executor.execute { listener.onStateChanged(key, state) }
+        }
+        synchronized(callbacks) {
+            val count = callbacks.beginBroadcast()
+            try {
+                for (i in 0 until count) {
+                    try {
+                        callbacks.getBroadcastItem(i).onStateChanged(key, bundle)
+                    } catch (e: RemoteException) {
+                        Log.w(TAG, "Callback failed for key=$key", e)
+                    }
+                }
+            } finally {
+                callbacks.finishBroadcast()
+            }
+        }
+    }
+
+    fun peekCachedState(key: String): Bundle? = stateCache[key]
+
+    fun hasRemoteCallbacks(): Boolean = remoteCallbackCount.get() > 0
 
     fun getState(feature: String): Bundle =
         stateCache[feature]
@@ -69,7 +150,12 @@ class AxPlatformStateManager @Inject constructor(
     }
 
     fun registerCallback(callback: IAxPlatformCallback) {
-        callbacks.register(callback)
+        val pid = Binder.getCallingPid()
+        if (callbacks.register(callback, pid)) {
+            callbackPids[callback.asBinder()] = pid
+            pidCallbackCounts.computeIfAbsent(pid) { AtomicInteger(0) }.incrementAndGet()
+            remoteCallbackCount.incrementAndGet()
+        }
         val states = getAllStates()
         states.keySet().forEach { key ->
             try {
@@ -81,7 +167,16 @@ class AxPlatformStateManager @Inject constructor(
     }
 
     fun unregisterCallback(callback: IAxPlatformCallback) {
-        callbacks.unregister(callback)
+        val pid = callbackPids.remove(callback.asBinder())
+        if (callbacks.unregister(callback)) {
+            if (pid != null) {
+                decrementPid(pid)
+            }
+            if (remoteCallbackCount.decrementAndGet() <= 0) {
+                remoteCallbackCount.set(0)
+                onRemoteClientsEmpty?.invoke()
+            }
+        }
     }
 
     fun addListener(executor: Executor, listener: StateListener) {
@@ -141,7 +236,7 @@ class AxPlatformStateManager @Inject constructor(
 
     private fun normalizeState(key: String, state: Bundle): AxFeatureState {
         val normalized = Bundle(state)
-        if (AxPlatformFeature.isKnownFeature(key)) {
+        if (AxPlatformFeature.isKnownFeature(key) || AxPlatformFeature.isCustomFeature(key)) {
             if (!normalized.containsKey(AxFeatureState.KEY_FEATURE)) {
                 normalized.putString(AxFeatureState.KEY_FEATURE, key)
             }
@@ -176,6 +271,12 @@ class AxPlatformStateManager @Inject constructor(
                     normalized.putString(AxFeatureState.KEY_SECONDARY_LABEL, it)
                 }
             }
+            if (!normalized.containsKey(KEY_ICON_RES)) {
+                val iconRes = provider.getIconRes(key)
+                if (iconRes != 0) {
+                    normalized.putInt(KEY_ICON_RES, iconRes)
+                }
+            }
         }
         return AxFeatureState.fromBundle(normalized)
     }
@@ -192,12 +293,18 @@ class AxPlatformStateManager @Inject constructor(
     private fun bundleValueEquals(first: Any?, second: Any?): Boolean =
         when {
             first is Bundle && second is Bundle -> bundlesEqual(first, second)
+            first is Icon && second is Icon -> iconsEqual(first, second)
             first is IntArray && second is IntArray -> first.contentEquals(second)
             first is LongArray && second is LongArray -> first.contentEquals(second)
             first is BooleanArray && second is BooleanArray -> first.contentEquals(second)
             first is Array<*> && second is Array<*> -> first.contentDeepEquals(second)
             else -> first == second
         }
+
+    private fun iconsEqual(first: Icon, second: Icon): Boolean {
+        if (first === second) return true
+        return runCatching { first.sameAs(second) }.getOrDefault(false)
+    }
 
     fun getSecureBool(key: String, def: Boolean = false): Boolean =
         secureSettings.getIntForUser(key, if (def) 1 else 0, UserHandle.USER_CURRENT) == 1
@@ -251,5 +358,6 @@ class AxPlatformStateManager @Inject constructor(
 
     companion object {
         private const val TAG = "AxPlatformState"
+        const val KEY_ICON_RES = "iconRes"
     }
 }

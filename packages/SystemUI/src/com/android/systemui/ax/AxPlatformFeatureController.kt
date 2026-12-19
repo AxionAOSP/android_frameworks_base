@@ -70,6 +70,7 @@ import lineageos.providers.LineageSettings
 class AxPlatformFeatureController @Inject constructor(
     private val context: Context,
     private val stateManager: AxPlatformStateManager,
+    private val customTileController: AxCustomTileController,
     private val networkController: NetworkController,
     private val accessPointController: AccessPointController,
     private val bluetoothController: BluetoothController,
@@ -316,13 +317,48 @@ class AxPlatformFeatureController @Inject constructor(
 
     var latestAccessPoints: List<WifiEntry> = emptyList()
 
-    val supportedFeatures: Array<String> by lazy { handlers.keys.toTypedArray() }
+    @Volatile
+    var supportedFeatures: Array<String> = emptyArray()
+        get() = field.takeIf { it.isNotEmpty() } ?: handlers.keys.toTypedArray()
+        private set
+
+    fun updateAvailableFeatures(
+        availableSpecs: Set<String>,
+        stockSpecs: Set<String>,
+    ): Array<String> {
+        val filtered = handlers.keys.filter { feature ->
+            when (feature) {
+                AxPlatformFeature.RINGER_MODE -> true
+                AxPlatformFeature.WIFI ->
+                    if ("wifi" in stockSpecs) "wifi" in availableSpecs
+                    else "internet" in availableSpecs
+                AxPlatformFeature.BATTERY_SAVER ->
+                    "battery" in availableSpecs || "battery_saver" in availableSpecs
+                AxPlatformFeature.DATA_SAVER ->
+                    "saver" in availableSpecs || "data_saver" in availableSpecs
+                else -> AxPlatformFeature.getTileSpecs(feature).any { it in availableSpecs }
+            }
+        }.toTypedArray()
+        supportedFeatures = filtered
+        return filtered
+    }
 
     fun toggle(feature: String) {
+        if (AxPlatformFeature.isCustomFeature(feature)) {
+            customTileController.toggle(feature)
+            return
+        }
         handlers[feature]?.toggle?.invoke() ?: Log.w(TAG, "Unknown toggle: $feature")
     }
 
     fun setEnabled(feature: String, enabled: Boolean) {
+        if (AxPlatformFeature.isCustomFeature(feature)) {
+            val current = stateManager.getState(feature).getBoolean(AxFeatureState.KEY_ACTIVE, false)
+            if (current != enabled) {
+                customTileController.toggle(feature)
+            }
+            return
+        }
         handlers[feature]?.setEnabled?.invoke(enabled) ?: Log.w(TAG, "Unknown setEnabled: $feature")
     }
 
@@ -332,6 +368,8 @@ class AxPlatformFeatureController @Inject constructor(
 
     fun performAction(feature: String, param: String) {
         when (feature) {
+            AxPlatformClient.ACTION_CUSTOM_TILES_LISTEN ->
+                customTileController.setExplicitListeningSpecs(param)
             AxPlatformClient.ACTION_WIFI_CONNECT ->
                 latestAccessPoints
                     .find { it.getKey() == param || it.getTitle() == param }
