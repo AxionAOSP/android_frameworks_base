@@ -52,7 +52,7 @@ import com.android.systemui.statusbar.notification.shared.NotificationBundleUi;
 import com.android.systemui.statusbar.notification.shared.NotificationMinimalism;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.util.concurrency.DelayableExecutor;
-import com.axion.systemui.statusbar.notification.collection.provider.EssentialProvider;
+import com.axion.systemui.essentials.AxEssentialCoordinator;
 import com.android.systemui.util.kotlin.BooleanFlowOperators;
 import com.android.systemui.util.kotlin.JavaAdapter;
 
@@ -88,7 +88,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
     private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
     private final KeyguardStateController mKeyguardStateController;
     private final VisualStabilityCoordinatorLogger mLogger;
-    private final EssentialProvider mEssentialProvider;
+    private final AxEssentialCoordinator mAxEssentialCoordinator;
 
     private boolean mSleepy = true;
     private boolean mFullyDozed;
@@ -136,7 +136,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
             KeyguardTransitionInteractor keyguardTransitionInteractor,
             KeyguardStateController keyguardStateController,
             VisualStabilityCoordinatorLogger logger,
-            EssentialProvider essentialProvider) {
+            AxEssentialCoordinator axEssentialCoordinator) {
         mHeadsUpRepository = headsUpRepository;
         mShadeAnimationInteractor = shadeAnimationInteractor;
         mJavaAdapter = javaAdapter;
@@ -152,7 +152,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
         mKeyguardTransitionInteractor = keyguardTransitionInteractor;
         mKeyguardStateController = keyguardStateController;
         mLogger = logger;
-        mEssentialProvider = essentialProvider;
+        mAxEssentialCoordinator = axEssentialCoordinator;
 
         dumpManager.registerDumpable(this);
     }
@@ -326,6 +326,9 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
 
                 @Override
                 public boolean isParentChangeAllowed(@NonNull NotificationEntry entry) {
+                    if (mAxEssentialCoordinator.isStabilityBypassAllowed(entry)) {
+                        return true;
+                    }
                     final boolean isGroupChangeAllowedForEntry;
                     if (StabilizeHeadsUpGroup.isEnabled()) {
                         isGroupChangeAllowedForEntry =
@@ -344,6 +347,9 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
 
                 @Override
                 public boolean isParentChangeAllowed(@NonNull GroupEntry entry) {
+                    if (mAxEssentialCoordinator.isStabilityBypassAllowed(entry)) {
+                        return true;
+                    }
                     final boolean isBundleChangeAllowedForGroup = isEveryChangeAllowed()
                             || canFreelyMoveEntry(entry);
                     mIsSuppressingParentChange |= !isBundleChangeAllowedForGroup;
@@ -366,7 +372,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
 
                 @Override
                 public boolean isSectionChangeAllowed(@NonNull NotificationEntry entry) {
-                    if (mEssentialProvider.isEssentialNotification(entry)) {
+                    if (mAxEssentialCoordinator.isStabilityBypassAllowed(entry)) {
                         return true;
                     }
                     final boolean isSectionChangeAllowedForEntry;

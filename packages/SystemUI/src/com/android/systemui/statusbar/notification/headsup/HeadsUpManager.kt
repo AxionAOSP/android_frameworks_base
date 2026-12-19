@@ -106,6 +106,9 @@ interface HeadsUpManager : Dumpable {
     /** Returns if the given notification is snoozed or not. */
     fun isSnoozed(packageName: String): Boolean
 
+    /** Returns if heads-up is snoozed for the specific notification entry. */
+    fun isSnoozedForEntry(entry: NotificationEntry): Boolean = isSnoozed(entry.sbn.packageName)
+
     /** Returns whether the entry is (pinned and expanded) or (has an active remote input). */
     fun isSticky(key: String?): Boolean
 

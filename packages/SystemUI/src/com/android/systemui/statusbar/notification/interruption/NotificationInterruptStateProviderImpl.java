@@ -441,7 +441,7 @@ public class NotificationInterruptStateProviderImpl implements NotificationInter
             return false;
         }
 
-        final boolean isSnoozedPackage = isSnoozedPackage(sbn);
+        final boolean isSnoozedPackage = mHeadsUpManager.isSnoozedForEntry(entry);
         final boolean hasFsi = sbn.getNotification().fullScreenIntent != null;
 
         // Assume any notification with an FSI is time-sensitive (like an alarm or incoming call)

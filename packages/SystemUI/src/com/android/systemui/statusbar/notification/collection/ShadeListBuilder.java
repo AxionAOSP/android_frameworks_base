@@ -466,19 +466,20 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
         applyNewNotifList();
         pruneIncompleteGroups(mNotifList);
 
-        // Step 3.5: Bundle notifications according to classification
-        if (NotificationBundleUi.isEnabled()) {
-            bundleNotifs(mNotifList, mNewNotifList);
-            applyNewNotifList();
-            debugList("after bundling");
-        }
-
         // Step 4: Group transforming
         // Move some notifs out of their groups and up to top-level (mostly used for heads-upping)
         dispatchOnBeforeTransformGroups(mReadOnlyNotifList);
         mPipelineState.incrementTo(STATE_TRANSFORMING);
         promoteNotifs(mNotifList);
         pruneIncompleteGroups(mNotifList);
+
+        // Step 4.25: Bundle notifications
+        if (NotificationBundleUi.isEnabled()) {
+            bundleNotifs(mNotifList, mNewNotifList);
+            applyNewNotifList();
+            pruneIncompleteGroups(mNotifList);
+            debugList("after bundling");
+        }
 
         // Step 4.5: Reassign/revert any groups to maintain visual stability
         mPipelineState.incrementTo(STATE_GROUP_STABILIZING);
@@ -1055,6 +1056,7 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
                 return;
             }
             if (group.wasAttachedInPreviousPass()
+                    && !groupsExemptFromSummaryPromotion.contains(group.getKey())
                     && !getStabilityManager().isGroupPruneAllowed(group)) {
                 checkState(!children.isEmpty(), "empty group should have been pruned");
                 // This group was previously attached and group changes aren't

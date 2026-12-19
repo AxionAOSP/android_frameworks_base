@@ -48,8 +48,9 @@ data class BundleSpec(
         val ESSENTIAL =
             BundleSpec(
                 key = ESSENTIAL_KEY,
-                titleText = com.android.systemui.res.R.string.essential_notifications_title,
-                summaryText = com.android.systemui.res.R.string.essential_notifications_summary,
+                titleText = com.axion.systemui.essentials.res.R.string.essential_notifications_title,
+                summaryText =
+                    com.axion.systemui.essentials.res.R.string.essential_notifications_summary,
                 icon = com.android.systemui.res.R.drawable.ic_important_outline,
                 bucket = BUCKET_ESSENTIAL,
                 bundleType = Adjustment.TYPE_OTHER,
