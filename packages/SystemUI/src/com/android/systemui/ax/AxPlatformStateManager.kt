@@ -306,16 +306,23 @@ class AxPlatformStateManager @Inject constructor(
         return runCatching { first.sameAs(second) }.getOrDefault(false)
     }
 
-    fun getSecureBool(key: String, def: Boolean = false): Boolean =
-        secureSettings.getIntForUser(key, if (def) 1 else 0, UserHandle.USER_CURRENT) == 1
+    fun getSecureInt(key: String, def: Int = 0): Int =
+        secureSettings.getIntForUser(key, def, UserHandle.USER_CURRENT)
 
-    fun setSecureBool(key: String, value: Boolean) {
+    fun setSecureInt(key: String, value: Int) {
         val token = Binder.clearCallingIdentity()
         try {
-            secureSettings.putIntForUser(key, if (value) 1 else 0, UserHandle.USER_CURRENT)
+            secureSettings.putIntForUser(key, value, UserHandle.USER_CURRENT)
         } finally {
             Binder.restoreCallingIdentity(token)
         }
+    }
+
+    fun getSecureBool(key: String, def: Boolean = false): Boolean =
+        getSecureInt(key, if (def) 1 else 0) == 1
+
+    fun setSecureBool(key: String, value: Boolean) {
+        setSecureInt(key, if (value) 1 else 0)
     }
 
     fun toggleSecure(key: String) = setSecureBool(key, !getSecureBool(key))

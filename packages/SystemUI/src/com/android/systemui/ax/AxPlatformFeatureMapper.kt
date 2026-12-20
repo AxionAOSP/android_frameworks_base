@@ -113,6 +113,15 @@ class AxPlatformFeatureMapper @Inject constructor(
                 else -> context.getString(R.string.volume_ringer_status_normal)
             }
         }
+        AxPlatformFeature.AOD -> state.getString("aodStatus")?.takeIf { it.isNotEmpty() }
+        AxPlatformFeature.CAMERA_PRIVACY,
+        AxPlatformFeature.MIC_PRIVACY -> {
+            if (state.getBoolean(AxFeatureState.KEY_ACTIVE, true)) {
+                context.getString(R.string.quick_settings_camera_mic_available)
+            } else {
+                context.getString(R.string.quick_settings_camera_mic_blocked)
+            }
+        }
         AxPlatformFeature.POWER_SHARE -> {
             if (batteryController.isAodPowerSave) {
                 context.getString(R.string.quick_settings_powershare_off_powersave_label)

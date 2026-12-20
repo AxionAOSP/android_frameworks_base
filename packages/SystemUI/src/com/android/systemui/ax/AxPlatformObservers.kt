@@ -121,7 +121,8 @@ class AxPlatformObservers @Inject constructor(
     private val managedProfileController: ManagedProfileController,
     private val securityController: SecurityController,
     private val castController: CastController,
-    private val screenRecordUxController: ScreenRecordUxController
+    private val screenRecordUxController: ScreenRecordUxController,
+    private val aodScheduleController: com.android.systemui.doze.AodScheduleController,
 ) {
 
     private val resolver: ContentResolver = context.contentResolver
@@ -130,6 +131,10 @@ class AxPlatformObservers @Inject constructor(
     private var lastMediaArtist: String? = null
     private var lastMediaPackage: String? = null
     private var lastMobileDataEnabled: Boolean? = null
+    private var lastMobileIndicatorsBundle: Bundle? = null
+    private var noSimDetected = false
+    private var isAirplaneModeOn = false
+    private var lastHotspotDevices = 0
     private val audioManager: AudioManager? = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
@@ -193,10 +198,38 @@ class AxPlatformObservers @Inject constructor(
         accessPointController.addAccessPointCallback(accessPointCallback)
         securityController.addCallback(vpnCallback)
         castController.addCallback(castCallback)
+
+        broadcastBluetoothState(bluetoothController.isBluetoothEnabled)
+        broadcastHotspotState(hotspotController.isHotspotEnabled, lastHotspotDevices)
+        broadcastFlashlightState()
+        stateManager.broadcastBool(AxPlatformFeature.LOCATION, locationController.isLocationEnabled)
+        stateManager.broadcastState(
+            AxPlatformFeature.ROTATION,
+            Bundle().apply {
+                val locked = rotationLockController.isRotationLocked
+                putBoolean("locked", locked)
+                putBoolean("active", !locked)
+            },
+        )
+        broadcastBatterySaverState()
+        stateManager.broadcastState(
+            AxPlatformFeature.ZEN,
+            Bundle().apply {
+                val zen = zenModeController.zen
+                putInt("mode", zen)
+                putBoolean("active", zen != 0)
+            },
+        )
     }
 
     private fun registerSettingsObservers() {
-        stateManager.observeSecure(Settings.Secure.DOZE_ALWAYS_ON, AxPlatformFeature.AOD)
+        registerAod()
+        stateManager.broadcastBool(
+            AxPlatformFeature.DARK_MODE,
+            AxPlatformFeatureController.isDarkMode(context.resources.configuration),
+        )
+        isAirplaneModeOn = stateManager.getGlobalBool(Settings.Global.AIRPLANE_MODE_ON)
+        emitMobileDataState()
         stateManager.observeSecure(Settings.Secure.DOZE_ENABLED, AxPlatformFeature.AMBIENT_DISPLAY)
         stateManager.observeSecure(
             Settings.Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED,
@@ -321,19 +354,80 @@ class AxPlatformObservers @Inject constructor(
         }
     }
 
+    private fun registerAod() {
+        val observer = object : ExecutorContentObserver(mainExecutor) {
+            override fun onChange(selfChange: Boolean) {
+                broadcastAodState()
+            }
+        }
+        secureSettings.registerContentObserverSync(Settings.Secure.DOZE_ALWAYS_ON, observer)
+        secureSettings.registerContentObserverSync(
+            com.android.systemui.doze.AodScheduleController.AOD_SCHEDULE_MODE,
+            observer,
+        )
+        aodScheduleController.addCallback { mainExecutor.execute { broadcastAodState() } }
+        broadcastAodState()
+    }
+
+    private fun broadcastAodState() {
+        val powerSave = batteryController.isAodPowerSave
+        val scheduleMode =
+            stateManager.getSecureInt(
+                com.android.systemui.doze.AodScheduleController.AOD_SCHEDULE_MODE,
+                com.android.systemui.doze.AodScheduleController.MODE_DISABLED,
+            )
+        val shouldShow = aodScheduleController.shouldShowAod()
+        val active =
+            !powerSave &&
+                scheduleMode != com.android.systemui.doze.AodScheduleController.MODE_DISABLED &&
+                shouldShow
+        val status =
+            when {
+                powerSave -> context.getString(com.android.systemui.res.R.string.quick_settings_aod_powersave_label)
+                scheduleMode == com.android.systemui.doze.AodScheduleController.MODE_DISABLED ->
+                    context.getString(com.android.systemui.res.R.string.quick_settings_aod_disabled_label)
+                scheduleMode == com.android.systemui.doze.AodScheduleController.MODE_ALWAYS ->
+                    context.getString(com.android.systemui.res.R.string.quick_settings_aod_always_label)
+                scheduleMode == com.android.systemui.doze.AodScheduleController.MODE_CHARGE_ONLY ->
+                    context.getString(com.android.systemui.res.R.string.quick_settings_aod_charge_only_label)
+                scheduleMode == com.android.systemui.doze.AodScheduleController.MODE_SCHEDULED ->
+                    formatAodSchedule(aodScheduleController.getStartTime(), aodScheduleController.getEndTime())
+                scheduleMode == com.android.systemui.doze.AodScheduleController.MODE_SCHEDULED_CHARGE ->
+                    formatAodSchedule(aodScheduleController.getStartTime(), aodScheduleController.getEndTime()) +
+                        " + " +
+                        context.getString(com.android.systemui.res.R.string.quick_settings_aod_charge_only_label)
+                else -> ""
+            }
+        stateManager.broadcastState(
+            AxPlatformFeature.AOD,
+            Bundle().apply {
+                putBoolean("available", !powerSave)
+                putBoolean("enabled", active)
+                putBoolean("active", active)
+                putInt("scheduleMode", scheduleMode)
+                putString("aodStatus", status)
+            },
+        )
+    }
+
+    private fun formatAodSchedule(start: String, end: String): String =
+        if (start.length >= 4 && end.length >= 4) {
+            "${start.substring(0, 2)}:${start.substring(2, 4)} - ${end.substring(0, 2)}:${end.substring(2, 4)}"
+        } else {
+            ""
+        }
+
     private fun registerSensorPrivacy() {
         sensorPrivacyController.addCallback(sensorPrivacyCallback)
         if (sensorPrivacyController.supportsSensorToggle(SensorPrivacyManager.Sensors.CAMERA)) {
-            stateManager.broadcastBool(
-                AxPlatformFeature.CAMERA_PRIVACY,
+            val blocked =
                 sensorPrivacyController.isSensorBlocked(SensorPrivacyManager.Sensors.CAMERA)
-            )
+            stateManager.broadcastBool(AxPlatformFeature.CAMERA_PRIVACY, !blocked)
         }
         if (sensorPrivacyController.supportsSensorToggle(SensorPrivacyManager.Sensors.MICROPHONE)) {
-            stateManager.broadcastBool(
-                AxPlatformFeature.MIC_PRIVACY,
+            val blocked =
                 sensorPrivacyController.isSensorBlocked(SensorPrivacyManager.Sensors.MICROPHONE)
-            )
+            stateManager.broadcastBool(AxPlatformFeature.MIC_PRIVACY, !blocked)
         }
     }
 
@@ -343,22 +437,29 @@ class AxPlatformObservers @Inject constructor(
     }
 
     private fun registerUsbTether() {
-        broadcastDispatcher.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val connected = intent.getBooleanExtra(UsbManager.USB_CONNECTED, false)
-                val rndis = intent.getBooleanExtra(UsbManager.USB_FUNCTION_RNDIS, false)
-                val ncm = intent.getBooleanExtra(UsbManager.USB_FUNCTION_NCM, false)
-                val tethering = rndis || ncm
-                stateManager.broadcastState(
-                    AxPlatformFeature.USB_TETHER,
-                    Bundle().apply {
-                        putBoolean("enabled", tethering)
-                        putBoolean("active", tethering)
-                        putBoolean("usbConnected", connected)
-                    }
-                )
-            }
-        }, IntentFilter(UsbManager.ACTION_USB_STATE))
+        val emitUsbState: (Intent?) -> Unit = { intent ->
+            val connected = intent?.getBooleanExtra(UsbManager.USB_CONNECTED, false) == true
+            val rndis = intent?.getBooleanExtra(UsbManager.USB_FUNCTION_RNDIS, false) == true
+            val ncm = intent?.getBooleanExtra(UsbManager.USB_FUNCTION_NCM, false) == true
+            val tethering = connected && (rndis || ncm)
+            stateManager.broadcastState(
+                AxPlatformFeature.USB_TETHER,
+                Bundle().apply {
+                    putBoolean("available", connected)
+                    putBoolean("enabled", tethering)
+                    putBoolean("active", tethering)
+                    putBoolean("usbConnected", connected)
+                },
+            )
+        }
+        val filter = IntentFilter(UsbManager.ACTION_USB_STATE)
+        emitUsbState(context.registerReceiver(null, filter))
+        broadcastDispatcher.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) = emitUsbState(intent)
+            },
+            filter,
+        )
     }
 
     private fun registerDream() {
@@ -395,9 +496,19 @@ class AxPlatformObservers @Inject constructor(
     private fun registerPowerShare() {
         if (!batteryController.isReverseSupported) return
         batteryController.addCallback(powerShareCallback)
-        stateManager.broadcastBool(
+        broadcastPowerShareState(batteryController.isReverseOn)
+    }
+
+    private fun broadcastPowerShareState(isReverse: Boolean) {
+        val available = !batteryController.isAodPowerSave
+        val active = available && isReverse
+        stateManager.broadcastState(
             AxPlatformFeature.POWER_SHARE,
-            batteryController.isReverseOn
+            Bundle().apply {
+                putBoolean("available", available)
+                putBoolean("enabled", active)
+                putBoolean("active", active)
+            },
         )
     }
 
@@ -416,41 +527,36 @@ class AxPlatformObservers @Inject constructor(
         }
 
         override fun setMobileDataIndicators(mobileDataIndicators: MobileDataIndicators) {
-            val isEnabled = lastMobileDataEnabled ?: (
-                networkController.mobileDataController?.isMobileDataEnabled == true
-            ).also { lastMobileDataEnabled = it }
-            mobileStateFlow.tryEmit(Bundle().apply {
-                putBoolean("enabled", isEnabled)
-                putBoolean("active", isEnabled)
-                putString(
-                    "type",
-                    mobileDataIndicators.typeContentDescription?.toString() ?: ""
-                )
-                putString("description", mobileDataIndicators.qsDescription?.toString() ?: "")
-                putBoolean("roaming", mobileDataIndicators.roaming)
-                putBoolean("isDefault", mobileDataIndicators.isDefault)
-                putInt("subId", mobileDataIndicators.subId)
-                putBoolean("activityIn", mobileDataIndicators.activityIn)
-                putBoolean("activityOut", mobileDataIndicators.activityOut)
-                putInt("level", mobileDataIndicators.level)
-            })
+            lastMobileIndicatorsBundle =
+                Bundle().apply {
+                    putString(
+                        "type",
+                        mobileDataIndicators.typeContentDescription?.toString() ?: "",
+                    )
+                    putString("description", mobileDataIndicators.qsDescription?.toString() ?: "")
+                    putBoolean("roaming", mobileDataIndicators.roaming)
+                    putBoolean("isDefault", mobileDataIndicators.isDefault)
+                    putInt("subId", mobileDataIndicators.subId)
+                    putBoolean("activityIn", mobileDataIndicators.activityIn)
+                    putBoolean("activityOut", mobileDataIndicators.activityOut)
+                    putInt("level", mobileDataIndicators.level)
+                }
+            emitMobileDataState()
         }
 
         override fun setMobileDataEnabled(enabled: Boolean) {
             lastMobileDataEnabled = enabled
+            emitMobileDataState()
         }
 
         override fun setNoSims(show: Boolean, simDetected: Boolean) {
-            if (!simDetected) {
-                stateManager.broadcastState(
-                    AxPlatformFeature.MOBILE_DATA,
-                    Bundle().apply {
-                        putBoolean("available", false)
-                        putBoolean("enabled", false)
-                        putBoolean("active", false)
-                    }
-                )
-            }
+            noSimDetected = !simDetected
+            emitMobileDataState()
+        }
+
+        override fun setIsAirplaneMode(icon: com.android.systemui.statusbar.connectivity.IconState) {
+            isAirplaneModeOn = icon.visible
+            emitMobileDataState()
         }
     }
 
@@ -510,35 +616,73 @@ class AxPlatformObservers @Inject constructor(
         })
     }
 
+    private fun emitMobileDataState() {
+        val controller = networkController.mobileDataController
+        if (controller == null) return
+        val available = !isAirplaneModeOn && !noSimDetected && controller.isMobileDataSupported
+        val isEnabled =
+            lastMobileDataEnabled
+                ?: controller.isMobileDataEnabled.also { lastMobileDataEnabled = it }
+        val active = available && isEnabled
+        mobileStateFlow.tryEmit(
+            Bundle().apply {
+                lastMobileIndicatorsBundle?.let { putAll(it) }
+                putBoolean("available", available)
+                putBoolean("enabled", active)
+                putBoolean("active", active)
+            }
+        )
+    }
+
+    private fun broadcastHotspotState(enabled: Boolean, numDevices: Int) {
+        val available = !dataSaverController.isDataSaverEnabled
+        val active = available && enabled
+        stateManager.broadcastState(
+            AxPlatformFeature.HOTSPOT,
+            Bundle().apply {
+                putBoolean("available", available)
+                putBoolean("enabled", active)
+                putBoolean("active", active)
+                putInt("numDevices", numDevices)
+            },
+        )
+    }
+
     private val hotspotCallback = object : HotspotController.Callback {
         override fun onHotspotChanged(enabled: Boolean, numDevices: Int) {
-            stateManager.broadcastState(AxPlatformFeature.HOTSPOT, Bundle().apply {
+            lastHotspotDevices = numDevices
+            broadcastHotspotState(enabled, numDevices)
+        }
+    }
+
+    private fun broadcastFlashlightState(
+        availableOverride: Boolean? = null,
+        enabledOverride: Boolean? = null,
+    ) {
+        if (!flashlightController.hasFlashlight()) return
+        val available = availableOverride ?: flashlightController.isAvailable
+        val enabled = available && (enabledOverride ?: flashlightController.isEnabled)
+        stateManager.broadcastState(
+            AxPlatformFeature.FLASHLIGHT,
+            Bundle().apply {
                 putBoolean("enabled", enabled)
                 putBoolean("active", enabled)
-                putInt("numDevices", numDevices)
-            })
-        }
+                putBoolean("available", available)
+            },
+        )
     }
 
     private val flashlightCallback = object : FlashlightController.FlashlightListener {
         override fun onFlashlightChanged(enabled: Boolean) {
-            stateManager.broadcastState(AxPlatformFeature.FLASHLIGHT, Bundle().apply {
-                putBoolean("enabled", enabled)
-                putBoolean("active", enabled)
-                putBoolean("available", true)
-            })
+            broadcastFlashlightState(enabledOverride = enabled)
         }
 
-        override fun onFlashlightError() {}
+        override fun onFlashlightError() {
+            broadcastFlashlightState()
+        }
 
         override fun onFlashlightAvailabilityChanged(available: Boolean) {
-            if (!available) {
-                stateManager.broadcastState(AxPlatformFeature.FLASHLIGHT, Bundle().apply {
-                    putBoolean("enabled", false)
-                    putBoolean("active", false)
-                    putBoolean("available", false)
-                })
-            }
+            broadcastFlashlightState(availableOverride = available)
         }
     }
 
@@ -561,9 +705,27 @@ class AxPlatformObservers @Inject constructor(
         }
     }
 
+    private fun broadcastBatterySaverState() {
+        val available = !batteryController.isPluggedIn
+        val active = available && batteryController.isPowerSave
+        stateManager.broadcastState(
+            AxPlatformFeature.BATTERY_SAVER,
+            Bundle().apply {
+                putBoolean("available", available)
+                putBoolean("enabled", active)
+                putBoolean("active", active)
+            },
+        )
+    }
+
     private val batteryCallback = object : BatteryController.BatteryStateChangeCallback {
         override fun onPowerSaveChanged(isPowerSave: Boolean) {
-            stateManager.broadcastBool(AxPlatformFeature.BATTERY_SAVER, isPowerSave)
+            broadcastBatterySaverState()
+            broadcastAodState()
+        }
+
+        override fun onBatteryLevelChanged(level: Int, pluggedIn: Boolean, charging: Boolean) {
+            broadcastBatterySaverState()
         }
     }
 
@@ -579,6 +741,7 @@ class AxPlatformObservers @Inject constructor(
     private val dataSaverCallback = object : DataSaverController.Listener {
         override fun onDataSaverChanged(isDataSaving: Boolean) {
             stateManager.broadcastBool(AxPlatformFeature.DATA_SAVER, isDataSaving)
+            broadcastHotspotState(hotspotController.isHotspotEnabled, lastHotspotDevices)
         }
     }
 
@@ -588,11 +751,11 @@ class AxPlatformObservers @Inject constructor(
                 when (sensor) {
                     SensorPrivacyManager.Sensors.CAMERA ->
                         stateManager.broadcastBool(
-                            AxPlatformFeature.CAMERA_PRIVACY, blocked
+                            AxPlatformFeature.CAMERA_PRIVACY, !blocked
                         )
                     SensorPrivacyManager.Sensors.MICROPHONE ->
                         stateManager.broadcastBool(
-                            AxPlatformFeature.MIC_PRIVACY, blocked
+                            AxPlatformFeature.MIC_PRIVACY, !blocked
                         )
                 }
             }
@@ -641,13 +804,11 @@ class AxPlatformObservers @Inject constructor(
 
     private val powerShareCallback = object : BatteryController.BatteryStateChangeCallback {
         override fun onReverseChanged(isReverse: Boolean, level: Int, name: String?) {
-            stateManager.broadcastState(
-                AxPlatformFeature.POWER_SHARE,
-                Bundle().apply {
-                    putBoolean("enabled", isReverse)
-                    putBoolean("active", isReverse)
-                }
-            )
+            broadcastPowerShareState(isReverse)
+        }
+
+        override fun onPowerSaveChanged(isPowerSave: Boolean) {
+            broadcastPowerShareState(batteryController.isReverseOn)
         }
     }
 
@@ -780,18 +941,15 @@ class AxPlatformObservers @Inject constructor(
     }
 
     private fun registerCaffeine() {
-        stateManager.broadcastBool(
-            AxPlatformFeature.CAFFEINE,
-            featureController.wakeLock.isHeld
-        )
-        broadcastDispatcher.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                if (featureController.wakeLock.isHeld) {
-                    featureController.wakeLock.release()
-                    stateManager.broadcastBool(AxPlatformFeature.CAFFEINE, false)
+        val controller = featureController.caffeineController
+        stateManager.broadcastBool(AxPlatformFeature.CAFFEINE, controller.isActive)
+        controller.addListener(
+            object : AxCaffeineController.Listener {
+                override fun onCaffeineStateChanged(active: Boolean) {
+                    stateManager.broadcastBool(AxPlatformFeature.CAFFEINE, active)
                 }
             }
-        }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        )
     }
 
     private val vpnCallback = object : SecurityController.SecurityControllerCallback {
