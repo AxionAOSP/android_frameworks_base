@@ -301,7 +301,11 @@ object KeyguardRootViewBinder {
                         viewModel.burnInLayerVisibility.collect { visibility ->
                             childViews[burnInLayerId]?.visibility = visibility
                             childViews[sliceViewId]?.visibility = visibility
-                            childViews[widgetArea]?.visibility = visibility
+                            childViews[widgetArea]?.let { area ->
+                                if (area.visibility != View.GONE) {
+                                    area.visibility = visibility
+                                }
+                            }
                         }
                     }
 

@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -197,14 +198,15 @@ constructor(
 
     val smallClockTopMargin =
         combine(
-            configurationInteractor.onAnyConfigurationChange,
-            shadeModeInteractor.isFullWidthShade,
-            ClockSettingsRepository.topPaddingDp,
-            ClockSettingsRepository.sizeScale,
-            ClockSettingsRepository.lockscreenWidgetLayoutState,
-        ) { _, _, _, _, _ ->
-            getSmallClockTopMargin()
-        }
+                configurationInteractor.onAnyConfigurationChange,
+                shadeModeInteractor.isFullWidthShade,
+                ClockSettingsRepository.topPaddingDp,
+                ClockSettingsRepository.sizeScale,
+                ClockSettingsRepository.lockscreenWidgetLayoutState,
+            ) { _, _, _, _, _ ->
+                getSmallClockTopMargin()
+            }
+            .distinctUntilChanged()
 
     private fun clockTopPaddingRange(): ClockTopPaddingRange {
         val reservedHeightDp =

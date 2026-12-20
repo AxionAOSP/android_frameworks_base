@@ -95,14 +95,16 @@ class KeyguardWidgetHostController(
 
     private val _widgets = mutableStateListOf<WidgetEntry>()
     private val _enabled = mutableStateOf(false)
-    private val _viewGeneration = mutableStateOf(0)
     private val _clockCentered = mutableStateOf(false)
 
     private var listening = false
     private var hostListening = false
     private var initialized = false
-    private var pendingSelfUpdates = 0
+    private var lastSavedConfigJson: String? = null
     private var configDirty = false
+    private var lastCellSize = -1
+    private var lastCellHeight = -1
+    private var lastCellGap = -1
 
     var clockCentered: Boolean
         get() = _clockCentered.value
@@ -199,10 +201,19 @@ class KeyguardWidgetHostController(
 
     private val settingsObserver =
         object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                if (pendingSelfUpdates > 0) {
-                    pendingSelfUpdates--
-                    return
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                if (uri == CONFIG_URI) {
+                    val currentJson =
+                        Settings.System.getStringForUser(
+                            contentResolver,
+                            SETTING_CONFIG,
+                            UserHandle.USER_CURRENT,
+                        ) ?: ""
+                    if (currentJson == lastSavedConfigJson) {
+                        lastSavedConfigJson = null
+                        return
+                    }
+                    lastSavedConfigJson = null
                 }
                 loadConfig()
             }
@@ -292,7 +303,6 @@ class KeyguardWidgetHostController(
         if (initialized) return
         initialized = true
         broadcastDispatcher.unregisterReceiver(userUnlockReceiver)
-        startHostListening()
         loadConfig()
     }
 
@@ -333,7 +343,7 @@ class KeyguardWidgetHostController(
     }
 
     private fun startHostListening() {
-        if (hostListening) return
+        if (hostListening || !_enabled.value) return
         widgetHost.startListening()
         hostListening = true
 
@@ -382,7 +392,34 @@ class KeyguardWidgetHostController(
                 UserHandle.USER_CURRENT,
             ) ?: ""
 
-        _enabled.value = isEnabled && configJson.isNotEmpty()
+        val nowEnabled = isEnabled && configJson.isNotEmpty()
+        _enabled.value = nowEnabled
+
+        if (!nowEnabled) {
+            stopHostListening()
+            cleanupWidgetViews()
+            if (configJson.isEmpty()) {
+                _widgets.forEach { old ->
+                    if (old.appWidgetId >= 0 && old.provider != null) {
+                        widgetHost.deleteAppWidgetId(old.appWidgetId)
+                    }
+                }
+                _widgets.clear()
+            } else {
+                _widgets.forEachIndexed { idx, entry ->
+                    if (entry.hostView != null) {
+                        _widgets[idx] = entry.copy(hostView = null)
+                    }
+                }
+            }
+            updateVisibility()
+            return
+        }
+
+        if (!hostListening && ScrimUtils.get().isKeyguardShowing()) {
+            widgetHost.startListening()
+            hostListening = true
+        }
 
         val entries = parseConfig(configJson)
         updateWidgetEntries(entries)
@@ -417,44 +454,104 @@ class KeyguardWidgetHostController(
     }
 
     private fun updateWidgetEntries(entries: List<WidgetEntry>) {
-
-        _widgets.forEach { existing ->
-            if (existing.appWidgetId >= 0 && existing.provider != null) {
-                val stillPresent =
-                    entries.any {
-                        it.appWidgetId == existing.appWidgetId ||
-                            (it.provider?.flattenToString() ==
-                                existing.provider.flattenToString() &&
-                                it.cellX == existing.cellX &&
-                                it.cellY == existing.cellY)
+        if (!hostListening) {
+            _widgets.forEach { existing ->
+                if (existing.appWidgetId >= 0 && existing.provider != null) {
+                    val stillPresent =
+                        entries.any {
+                            it.appWidgetId == existing.appWidgetId ||
+                                (it.provider == existing.provider &&
+                                    it.cellX == existing.cellX &&
+                                    it.cellY == existing.cellY)
+                        }
+                    if (!stillPresent) {
+                        widgetHost.deleteAppWidgetId(existing.appWidgetId)
                     }
-                if (!stillPresent) {
-                    widgetHost.deleteAppWidgetId(existing.appWidgetId)
                 }
             }
-        }
-
-        cleanupWidgetViews()
-        _widgets.clear()
-
-        if (!hostListening) {
+            cleanupWidgetViews()
+            _widgets.clear()
             _widgets.addAll(entries)
             return
         }
 
-        var needsSave = false
-        entries.forEach { entry ->
-            val resolved = resolveWidget(entry)
-            if (resolved != null) {
-                if (resolved.appWidgetId != entry.appWidgetId) {
-                    needsSave = true
+        val reusableById = HashMap<Int, WidgetEntry>(_widgets.size)
+        val reusableBySlot = HashMap<String, WidgetEntry>(_widgets.size)
+        _widgets.forEach { existing ->
+            if (existing.appWidgetId >= 0) {
+                reusableById[existing.appWidgetId] = existing
+                existing.provider?.let { prov ->
+                    reusableBySlot["${prov.flattenToString()}:${existing.cellX}:${existing.cellY}"] =
+                        existing
                 }
-                _widgets.add(resolved)
             }
         }
-        if (needsSave) saveConfig()
 
-        _viewGeneration.value++
+        val usedIds = HashSet<Int>(entries.size)
+        val nextWidgets = ArrayList<WidgetEntry>(entries.size)
+        var needsSave = false
+        val cs = cellSize
+        val ch = cellHeight
+        val gap = cellGap
+
+        entries.forEach { entry ->
+            val slotKey =
+                entry.provider?.let { "${it.flattenToString()}:${entry.cellX}:${entry.cellY}" }
+            val existing =
+                (if (entry.appWidgetId >= 0) reusableById[entry.appWidgetId] else null)
+                    ?: (slotKey?.let { reusableBySlot[it] })?.takeIf {
+                        it.appWidgetId !in usedIds
+                    }
+
+            if (existing != null && existing.hostView != null && existing.provider == entry.provider) {
+                usedIds.add(existing.appWidgetId)
+                if (existing.appWidgetId != entry.appWidgetId) {
+                    needsSave = true
+                }
+                if (existing.spanX != entry.spanX || existing.spanY != entry.spanY) {
+                    val w = entry.spanX * cs + (entry.spanX - 1).coerceAtLeast(0) * gap
+                    val h = entry.spanY * ch + (entry.spanY - 1).coerceAtLeast(0) * gap
+                    existing.hostView?.updateAppWidgetSize(
+                        Bundle(),
+                        pxToDp(w),
+                        pxToDp(h),
+                        pxToDp(w),
+                        pxToDp(h),
+                    )
+                }
+                nextWidgets.add(
+                    entry.copy(appWidgetId = existing.appWidgetId, hostView = existing.hostView)
+                )
+            } else {
+                val resolved = resolveWidget(entry)
+                if (resolved != null) {
+                    usedIds.add(resolved.appWidgetId)
+                    if (resolved.appWidgetId != entry.appWidgetId) {
+                        needsSave = true
+                    }
+                    nextWidgets.add(resolved)
+                }
+            }
+        }
+
+        _widgets.forEach { old ->
+            if (old.appWidgetId !in usedIds) {
+                old.hostView?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
+                if (old.appWidgetId >= 0 && old.provider != null) {
+                    widgetHost.deleteAppWidgetId(old.appWidgetId)
+                }
+            }
+        }
+
+        if (_widgets.toList() != nextWidgets) {
+            _widgets.clear()
+            _widgets.addAll(nextWidgets)
+        }
+        lastCellSize = cs
+        lastCellHeight = ch
+        lastCellGap = gap
+
+        if (needsSave) saveConfig()
     }
 
     private fun resolveWidget(entry: WidgetEntry): WidgetEntry? {
@@ -533,11 +630,12 @@ class KeyguardWidgetHostController(
                 }
             )
         }
-        pendingSelfUpdates++
+        val json = arr.toString()
+        lastSavedConfigJson = json
         Settings.System.putStringForUser(
             contentResolver,
             SETTING_CONFIG,
-            arr.toString(),
+            json,
             UserHandle.USER_CURRENT,
         )
     }
@@ -546,13 +644,16 @@ class KeyguardWidgetHostController(
         val cs = cellSize
         val ch = cellHeight
         val gap = cellGap
+        if (cs == lastCellSize && ch == lastCellHeight && gap == lastCellGap) return
+        lastCellSize = cs
+        lastCellHeight = ch
+        lastCellGap = gap
         _widgets.forEach { entry ->
             val view = entry.hostView ?: return@forEach
             val w = entry.spanX * cs + (entry.spanX - 1).coerceAtLeast(0) * gap
             val h = entry.spanY * ch + (entry.spanY - 1).coerceAtLeast(0) * gap
             view.updateAppWidgetSize(Bundle(), pxToDp(w), pxToDp(h), pxToDp(w), pxToDp(h))
         }
-        _viewGeneration.value++
     }
 
     private fun updateVisibility() {
@@ -570,7 +671,6 @@ class KeyguardWidgetHostController(
         _widgets.removeAt(idx)
         saveConfig()
         updateVisibility()
-        _viewGeneration.value++
     }
 
     private fun pxToDp(px: Int): Int {
@@ -581,7 +681,6 @@ class KeyguardWidgetHostController(
     private fun WidgetGridContent() {
         val widgets = _widgets.toList()
         val density = LocalDensity.current
-        val gen = _viewGeneration.value
 
         if (widgets.isEmpty()) return
 
@@ -617,7 +716,7 @@ class KeyguardWidgetHostController(
                     val w = entry.spanX * cs + (entry.spanX - 1).coerceAtLeast(0) * gap
                     val h = entry.spanY * ch + (entry.spanY - 1).coerceAtLeast(0) * gap
 
-                    key(entry.appWidgetId, gen) {
+                    key(entry.appWidgetId, System.identityHashCode(view)) {
                         AndroidView(
                             factory = { _ ->
                                 (view.parent as? ViewGroup)?.removeView(view)
