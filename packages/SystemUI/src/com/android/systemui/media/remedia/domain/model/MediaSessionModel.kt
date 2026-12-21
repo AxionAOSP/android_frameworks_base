@@ -49,6 +49,9 @@ interface MediaSessionModel {
      */
     val isActive: Boolean
 
+    /** Whether this is a resumption/pinned player for a previously active session. */
+    val isResume: Boolean
+
     /** Whether the session can be hidden/dismissed by the user. */
     val canBeHidden: Boolean
 

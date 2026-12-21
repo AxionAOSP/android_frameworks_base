@@ -164,6 +164,9 @@ constructor(
             override val isActive: Boolean
                 get() = dataModel.isActive
 
+            override val isResume: Boolean
+                get() = dataModel.isResume
+
             override val canBeHidden: Boolean
                 get() = dataModel.canBeDismissed
 
