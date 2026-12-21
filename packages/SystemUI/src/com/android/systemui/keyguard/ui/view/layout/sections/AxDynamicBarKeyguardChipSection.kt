@@ -176,30 +176,35 @@ constructor(
         constraintSet.apply {
             clear(chipViewId, ConstraintSet.TOP)
             clear(chipViewId, ConstraintSet.BOTTOM)
+            clear(chipViewId, ConstraintSet.LEFT)
+            clear(chipViewId, ConstraintSet.RIGHT)
             clear(chipViewId, ConstraintSet.START)
             clear(chipViewId, ConstraintSet.END)
+            // DefaultShortcutsSection pins start_button to the physical LEFT and end_button to
+            // the physical RIGHT. Use absolute LEFT/RIGHT anchors here too, otherwise the chip
+            // constraints invert in RTL (Arabic) and collapse to zero width.
             when {
                 expanded -> {
                     constrainWidth(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
                     constrainHeight(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
                     connect(chipViewId, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, topProtectionPx)
                     connect(chipViewId, ConstraintSet.BOTTOM, R.id.device_entry_icon_view, ConstraintSet.TOP, bottomProtectionPx)
-                    connect(chipViewId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-                    connect(chipViewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+                    connect(chipViewId, ConstraintSet.LEFT, ConstraintSet.PARENT_ID, ConstraintSet.LEFT)
+                    connect(chipViewId, ConstraintSet.RIGHT, ConstraintSet.PARENT_ID, ConstraintSet.RIGHT)
                 }
                 lowUdfps -> {
                     constrainWidth(chipViewId, wrap)
                     constrainHeight(chipViewId, wrap)
                     connect(chipViewId, ConstraintSet.BOTTOM, R.id.device_entry_icon_view, ConstraintSet.TOP, chipAboveLockPx)
-                    connect(chipViewId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-                    connect(chipViewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+                    connect(chipViewId, ConstraintSet.LEFT, ConstraintSet.PARENT_ID, ConstraintSet.LEFT)
+                    connect(chipViewId, ConstraintSet.RIGHT, ConstraintSet.PARENT_ID, ConstraintSet.RIGHT)
                 }
                 else -> {
                     constrainWidth(chipViewId, ConstraintSet.MATCH_CONSTRAINT)
                     constrainHeight(chipViewId, wrap)
                     connect(chipViewId, ConstraintSet.BOTTOM, R.id.start_button, ConstraintSet.BOTTOM)
-                    connect(chipViewId, ConstraintSet.START, R.id.start_button, ConstraintSet.END)
-                    connect(chipViewId, ConstraintSet.END, R.id.end_button, ConstraintSet.START)
+                    connect(chipViewId, ConstraintSet.LEFT, R.id.start_button, ConstraintSet.RIGHT)
+                    connect(chipViewId, ConstraintSet.RIGHT, R.id.end_button, ConstraintSet.LEFT)
                 }
             }
         }
@@ -214,12 +219,16 @@ constructor(
         lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
         lp.topToBottom = UNSET
         lp.bottomToTop = R.id.device_entry_icon_view
-        lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-        lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+        lp.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+        lp.rightToRight = ConstraintLayout.LayoutParams.PARENT_ID
         lp.topMargin = topProtectionPx
         lp.bottomMargin = bottomProtectionPx
         lp.bottomToBottom = UNSET
+        lp.leftToRight = UNSET
+        lp.rightToLeft = UNSET
+        lp.startToStart = UNSET
         lp.startToEnd = UNSET
+        lp.endToEnd = UNSET
         lp.endToStart = UNSET
         composeView.layoutParams = lp
     }
@@ -235,18 +244,26 @@ constructor(
             lp.bottomToTop = R.id.device_entry_icon_view
             lp.bottomToBottom = UNSET
             lp.bottomMargin = CHIP_ABOVE_LOCK_MARGIN_DP.dpToPx(context)
-            lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-            lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.rightToRight = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.leftToRight = UNSET
+            lp.rightToLeft = UNSET
+            lp.startToStart = UNSET
             lp.startToEnd = UNSET
+            lp.endToEnd = UNSET
             lp.endToStart = UNSET
         } else {
             lp.bottomToBottom = R.id.start_button
             lp.bottomToTop = UNSET
             lp.bottomMargin = 0
-            lp.startToEnd = R.id.start_button
-            lp.endToStart = R.id.end_button
+            lp.leftToRight = R.id.start_button
+            lp.rightToLeft = R.id.end_button
+            lp.leftToLeft = UNSET
+            lp.rightToRight = UNSET
             lp.startToStart = UNSET
+            lp.startToEnd = UNSET
             lp.endToEnd = UNSET
+            lp.endToStart = UNSET
         }
         composeView.layoutParams = lp
     }
