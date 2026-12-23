@@ -59,7 +59,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -182,7 +184,8 @@ fun AxionVolumeDialogContent(
 
     val sliderItems by viewModel.sliderItems.collectAsStateWithLifecycle()
     val currStreamCount by viewModel.currStreamCount.collectAsStateWithLifecycle()
-    val edgeAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val edgeAlignment = if (isLeft != isRtl) Alignment.CenterStart else Alignment.CenterEnd
 
     val currentScene = if (isExpanded) VolumeScenes.Expanded else VolumeScenes.Collapsed
     val stlState = rememberMutableSceneTransitionLayoutState(currentScene, VolumeTransitions)
@@ -197,7 +200,7 @@ fun AxionVolumeDialogContent(
     Box(
         modifier = Modifier
             .offset {
-                val dir = if (isLeft) -1f else 1f
+                val dir = if (isLeft != isRtl) -1f else 1f
                 IntOffset(
                     (dir * 24f * (1f - visibilityProgress)).roundToInt(),
                     animatedOverscroll.roundToInt(),
@@ -270,7 +273,8 @@ private fun ContentScope.CollapsedPanelContent(
         ?: dialogState.volumeStreams.find { it.streamType == AudioManager.STREAM_MUSIC }
     val appVolumes = dialogState.appVolumes
 
-    val cardAnimDir = if (isLeft) -1f else 1f
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val cardAnimDir = if (isLeft != isRtl) -1f else 1f
     var isCardVisible by remember { mutableStateOf(appVolumes.isNotEmpty()) }
     var lastAppVolumes by remember { mutableStateOf(appVolumes) }
     val appCardEntrance = remember { Animatable(0f) }
@@ -418,11 +422,12 @@ private fun ContentScope.CollapsedPanelContent(
             }
         }
 
+        val mainFirst = isLeft != isRtl
         Row(
             horizontalArrangement = Arrangement.spacedBy(RingerToSliderGap),
             verticalAlignment = Alignment.Top
         ) {
-            if (isLeft) {
+            if (mainFirst) {
                 mainContent()
                 appCards()
             } else {

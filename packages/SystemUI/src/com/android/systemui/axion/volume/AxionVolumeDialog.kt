@@ -30,12 +30,17 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.android.axion.compose.lifecycle.repeatWhenAttached
@@ -54,7 +59,7 @@ class AxionVolumeDialog @Inject constructor(
 
     private var wakeLock: PowerManager.WakeLock? = null
     var isExpanded: Boolean = false
-    var isLeftSide: Boolean = false
+    var isLeftSide: Boolean by mutableStateOf(false)
 
     init {
         with(window!!) {
@@ -139,11 +144,12 @@ class AxionVolumeDialog @Inject constructor(
             repeatWhenAttached {
                 setContent {
                     PlatformTheme {
+                        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(12.dp),
-                            contentAlignment = if (isLeftSide) Alignment.CenterStart else Alignment.CenterEnd
+                            contentAlignment = if (isLeftSide != isRtl) Alignment.CenterStart else Alignment.CenterEnd
                         ) {
                             Box(
                                 modifier = Modifier.onGloballyPositioned { coords ->
