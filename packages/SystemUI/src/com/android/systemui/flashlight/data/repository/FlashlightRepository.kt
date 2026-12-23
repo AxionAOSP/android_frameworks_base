@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -327,8 +328,14 @@ constructor(
                     is FlashlightInfo.Supported.Initial ->
                         flowOf(FlashlightModel.Unavailable.Temporarily.Loading)
 
-                    is FlashlightInfo.Supported.ErrorLoading ->
-                        flowOf(FlashlightModel.Unavailable.Temporarily.NotFound)
+                    is FlashlightInfo.Supported.ErrorLoading -> flow {
+                        emit(FlashlightModel.Unavailable.Temporarily.NotFound)
+                        while (true) {
+                            delay(1.seconds)
+                            if (!canAttemptReconnect.get()) continue
+                            if (connectToCameraLoadFlashlightInfo()) break
+                        }
+                    }
 
                     is FlashlightInfo.Supported.LoadedSuccessfully -> _state
                 }

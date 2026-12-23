@@ -554,7 +554,10 @@ class FlashlightRepositoryTest : SysuiTestCase() {
 
             injectCameraCharacteristics(true, CameraCharacteristics.LENS_FACING_BACK)
             advanceTimeBy(RECONNECT_COOLDOWN.inWholeMilliseconds + 1000)
-            assertThat(state).isEqualTo(FlashlightModel.Unavailable.Temporarily.NotFound)
+            assertThat(state)
+                .isEqualTo(
+                    FlashlightModel.Available.Level(false, DEFAULT_DEFAULT_LEVEL, DEFAULT_MAX_LEVEL)
+                )
 
             underTest.setEnabled(true)
 
@@ -578,7 +581,10 @@ class FlashlightRepositoryTest : SysuiTestCase() {
             injectCameraCharacteristics(true, CameraCharacteristics.LENS_FACING_BACK)
             advanceTimeBy(RECONNECT_COOLDOWN.inWholeMilliseconds + 1000)
 
-            assertThat(state).isEqualTo(FlashlightModel.Unavailable.Temporarily.NotFound)
+            assertThat(state)
+                .isEqualTo(
+                    FlashlightModel.Available.Level(false, DEFAULT_DEFAULT_LEVEL, DEFAULT_MAX_LEVEL)
+                )
 
             underTest.setLevel(BASE_TORCH_LEVEL)
 
@@ -600,7 +606,7 @@ class FlashlightRepositoryTest : SysuiTestCase() {
             assertThat(state).isEqualTo(FlashlightModel.Unavailable.Temporarily.NotFound)
 
             injectCameraCharacteristics(true, CameraCharacteristics.LENS_FACING_BACK)
-            advanceTimeBy(RECONNECT_COOLDOWN.inWholeMilliseconds - 1000)
+            advanceTimeBy(1000)
 
             underTest.setLevel(BASE_TORCH_LEVEL)
 
