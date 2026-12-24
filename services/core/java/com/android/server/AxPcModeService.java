@@ -25,6 +25,9 @@ import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL_OVERLAY;
 
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
+import android.app.ActivityTaskManager;
+import android.app.WindowConfiguration;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -50,7 +53,10 @@ import android.view.SurfaceControl;
 import com.android.internal.os.BackgroundThread;
 import com.android.server.display.DisplayControl;
 import com.android.server.display.MiFreeformDisplayAdapter;
+import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
+
+import java.util.List;
 
 public final class AxPcModeService extends SystemService implements IAxPcModeService {
     private static final String TAG = "AxPcModeService";
@@ -77,6 +83,15 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
     private static final String AX_PC_MODE_PKG = "com.android.axion.axpcmode";
     private static final String AX_PC_MODE_ACTIVITY =
             "com.android.axion.axpcmode.activities.PcModeLauncherActivity";
+    private static final String AX_PC_MODE_TASKBAR_SERVICE =
+            "com.android.axion.axpcmode.services.TaskbarService";
+    private static final String ACTION_START_TASKBAR =
+            "com.android.axion.axpcmode.START_TASKBAR";
+    private static final String ACTION_STOP_TASKBAR =
+            "com.android.axion.axpcmode.STOP_TASKBAR";
+    private static final String EXTRA_SKIP_INTRO = "skip_intro";
+    private static final String DESKTOP_WALLPAPER_CLASS =
+            "com.android.wm.shell.desktopmode.DesktopWallpaperActivity";
 
     private final Context mContext;
     private final Handler mHandler;
@@ -297,23 +312,22 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
     private void updatePcModeState(boolean start) {
         try {
             if (start) {
+                setAppEnabledSync(true);
+                cleanupFreeformDesktopState();
                 setTargetDisplayId(Display.DEFAULT_DISPLAY);
                 forceDesktopDensity(Display.DEFAULT_DISPLAY);
                 forceThreeButtonNavigation();
-                setAppEnabled(true);
-
-                Intent launcherIntent = new Intent();
-                launcherIntent.setComponent(
-                        new ComponentName(AX_PC_MODE_PKG, AX_PC_MODE_ACTIVITY));
-                launcherIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                mContext.startActivityAsUser(launcherIntent, UserHandle.CURRENT);
+                launchPcModeShell(false /* skipIntro */);
             } else {
+                mIntentionalDisable = true;
                 Intent stopIntent = new Intent();
-                stopIntent.setClassName(AX_PC_MODE_PKG,
-                        "com.android.axion.axpcmode.services.TaskbarService");
-                stopIntent.setAction("com.android.axion.axpcmode.STOP_TASKBAR");
-                mContext.startServiceAsUser(stopIntent, UserHandle.CURRENT);
+                stopIntent.setClassName(AX_PC_MODE_PKG, AX_PC_MODE_TASKBAR_SERVICE);
+                stopIntent.setAction(ACTION_STOP_TASKBAR);
+                try {
+                    mContext.startServiceAsUser(stopIntent, UserHandle.CURRENT);
+                } catch (Exception e) {
+                    Slog.w(TAG, "Failed to send STOP_TASKBAR", e);
+                }
 
                 Intent homeIntent = new Intent(Intent.ACTION_MAIN);
                 homeIntent.addCategory(Intent.CATEGORY_HOME);
@@ -345,8 +359,8 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
         int displayId = getStoredTargetDisplayId();
         if (displayId != Display.INVALID_DISPLAY && displayId != Display.DEFAULT_DISPLAY) {
             Slog.i(TAG, "Secondary display available (" + displayId + "), enabling app");
+            setAppEnabledSync(true);
             forceDesktopDensity(displayId);
-            setAppEnabled(true);
         } else if (displayId == Display.INVALID_DISPLAY) {
             Slog.i(TAG, "Secondary display gone, stopping secondary service");
             Intent stopIntent = new Intent();
@@ -384,12 +398,29 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
         return Display.DEFAULT_DISPLAY;
     }
 
-    private void setAppEnabled(boolean enabled) {
-        if (enabled) {
-            mIntentionalDisable = false;
-        } else {
-            mIntentionalDisable = true;
+    private void setAppEnabledSync(boolean enabled) {
+        mIntentionalDisable = !enabled;
+        try {
+            int newState = enabled
+                    ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            int currentState = mContext.getPackageManager()
+                    .getApplicationEnabledSetting(AX_PC_MODE_PKG);
+            if (currentState != newState) {
+                mContext.getPackageManager().setApplicationEnabledSetting(
+                        AX_PC_MODE_PKG,
+                        newState,
+                        PackageManager.DONT_KILL_APP
+                );
+            }
+            Slog.d(TAG, "Set AxPcMode app enabled synchronously: " + enabled);
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to set app enabled state synchronously", e);
         }
+    }
+
+    private void setAppEnabled(boolean enabled) {
+        mIntentionalDisable = !enabled;
         BackgroundThread.getHandler().post(() -> {
             try {
                 int newState = enabled
@@ -405,6 +436,76 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
                 Slog.e(TAG, "Failed to set app enabled state", e);
             }
         });
+    }
+
+    private void cleanupFreeformDesktopState() {
+        try {
+            List<ActivityManager.RunningTaskInfo> tasks =
+                    ActivityTaskManager.getService().getTasks(
+                            50, false /* filterOnlyVisibleRecents */,
+                            false /* keepIntentExtra */, Display.DEFAULT_DISPLAY);
+            if (tasks != null) {
+                for (ActivityManager.RunningTaskInfo task : tasks) {
+                    ComponentName base = task.baseActivity;
+                    ComponentName top = task.topActivity;
+                    boolean isDesktopWallpaper =
+                            (base != null && DESKTOP_WALLPAPER_CLASS.equals(base.getClassName()))
+                                    || (top != null
+                                            && DESKTOP_WALLPAPER_CLASS.equals(top.getClassName()));
+                    if (isDesktopWallpaper) {
+                        ActivityTaskManager.getService().removeTask(task.taskId);
+                        Slog.d(TAG, "Removed Shell DesktopWallpaperActivity task " + task.taskId);
+                    }
+                }
+            }
+            ActivityTaskManagerInternal atmi =
+                    LocalServices.getService(ActivityTaskManagerInternal.class);
+            if (atmi != null) {
+                atmi.removeRecentTasksByPackageName(AX_PC_MODE_PKG, UserHandle.myUserId());
+            }
+        } catch (Exception e) {
+            Slog.w(TAG, "Failed cleaning up freeform desktop state before PC Mode", e);
+        }
+    }
+
+    private void launchPcModeShell(boolean skipIntro) {
+        try {
+            Intent serviceIntent = new Intent();
+            serviceIntent.setClassName(AX_PC_MODE_PKG, AX_PC_MODE_TASKBAR_SERVICE);
+            serviceIntent.setAction(ACTION_START_TASKBAR);
+            mContext.startForegroundServiceAsUser(serviceIntent, UserHandle.CURRENT);
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to start AxPcMode TaskbarService", e);
+        }
+
+        Intent launcherIntent = new Intent();
+        launcherIntent.setComponent(new ComponentName(AX_PC_MODE_PKG, AX_PC_MODE_ACTIVITY));
+        launcherIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        if (skipIntro) {
+            launcherIntent.putExtra(EXTRA_SKIP_INTRO, true);
+        }
+        ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
+        options.setLaunchWindowingMode(WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
+
+        try {
+            mContext.startActivityAsUser(launcherIntent, options.toBundle(), UserHandle.CURRENT);
+        } catch (Exception e) {
+            Slog.w(TAG, "Initial PcModeLauncherActivity launch failed, scheduling retry", e);
+            mHandler.postDelayed(() -> {
+                if (mPcModeEnabled) {
+                    try {
+                        setAppEnabledSync(true);
+                        mContext.startActivityAsUser(
+                                launcherIntent, options.toBundle(), UserHandle.CURRENT);
+                    } catch (Exception retryEx) {
+                        Slog.e(TAG, "Retry launch of PcModeLauncherActivity failed", retryEx);
+                    }
+                }
+            }, 150L);
+        }
     }
 
     private void forceThreeButtonNavigation() {
@@ -716,10 +817,11 @@ public final class AxPcModeService extends SystemService implements IAxPcModeSer
             mIntentionalDisable = false;
             return;
         }
-        Slog.w(TAG, "AxPcMode process died unexpectedly, triggering recovery");
+        Slog.w(TAG, "AxPcMode process died unexpectedly, recovering shell without density churn");
         mHandler.post(() -> {
             if (mPcModeEnabled) {
-                updatePcModeState(true);
+                setAppEnabledSync(true);
+                launchPcModeShell(true /* skipIntro */);
             }
         });
     }

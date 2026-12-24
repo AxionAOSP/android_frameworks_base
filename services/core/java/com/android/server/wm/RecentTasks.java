@@ -1469,6 +1469,9 @@ class RecentTasks {
         if (task.isForceExcludedFromRecents()) {
             return false;
         }
+        if ("com.android.axion.axpcmode".equals(task.getBasePackageName())) {
+            return false;
+        }
 
         switch (task.getActivityType()) {
             case ACTIVITY_TYPE_HOME:
@@ -1518,6 +1521,9 @@ class RecentTasks {
      */
     private boolean isInVisibleRange(Task task, int taskIndex, int numVisibleTasks,
             boolean skipExcludedCheck) {
+        if ("com.android.axion.axpcmode".equals(task.getBasePackageName())) {
+            return false;
+        }
         if (!skipExcludedCheck) {
             // Keep the most recent task of home display even if it is excluded from recents.
             final boolean isExcludeFromRecents = task.getBaseIntent() != null

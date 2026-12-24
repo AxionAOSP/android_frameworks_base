@@ -162,6 +162,7 @@ import com.android.internal.os.BackgroundThread;
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.function.pooled.PooledLambda;
+import com.android.server.IAxPcModeService;
 import com.android.server.LocalServices;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.am.AppBackgroundManager;
@@ -1957,6 +1958,13 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
         if (component == null) {
             Slog.w(TAG, "No component for base intent of task: " + task);
             return;
+        }
+        if ("com.android.axion.axpcmode".equals(component.getPackageName())) {
+            final IAxPcModeService pcModeService =
+                    LocalServices.getService(IAxPcModeService.class);
+            if (pcModeService != null && pcModeService.isPcModeEnabled()) {
+                return;
+            }
         }
 
         // Find any running services associated with this app and stop if needed.
