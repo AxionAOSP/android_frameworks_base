@@ -249,6 +249,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.FastMath;
 import com.android.internal.util.Preconditions;
+import com.android.internal.util.android.FontController;
 import com.android.text.flags.Flags;
 
 import libcore.util.EmptyArray;
@@ -4678,7 +4679,8 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             }
         }
         
-        if (!TextUtils.equals(mFontFamily, Typeface.getFontName())) {
+        if (!FontController.isFontWhitelisted(mFontFamily)
+                && !TextUtils.equals(mFontFamily, Typeface.getFontName())) {
             Typeface tf = Typeface.getOverrideTypeface(mFontFamily);
             setTypeface(tf);
             mFontFamily = Typeface.getFontName();

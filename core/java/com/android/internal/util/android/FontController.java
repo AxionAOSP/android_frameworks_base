@@ -69,7 +69,12 @@ public class FontController {
             "CarroisGothicSC",
             "source-code-pro",
             "gs-clock",
-            "gs-flex-clock"
+            "gs-flex-clock",
+            "google-sans-clock",
+            "google-sans-flex-clock",
+            "nothingdot",
+            "NDot77JPExtended",
+            "ndot"
     ));
 
     private static final String[][] WEIGHT_KEYWORDS = {
