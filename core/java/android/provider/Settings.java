@@ -12491,6 +12491,13 @@ public final class Settings {
         public static final String STATUS_BAR_SHOW_VIBRATE_ICON = "status_bar_show_vibrate_icon";
 
         /**
+         * Whether to show small mobile network type icons in the Status Bar
+         *
+         * @hide
+         */
+        public static final String STATUS_BAR_SMALL_NETWORK_TYPE = "status_bar_small_network_type";
+
+        /**
          * Specifies whether the web action API is enabled.
          *
          * @hide
