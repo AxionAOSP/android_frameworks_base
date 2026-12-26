@@ -17,6 +17,6 @@
 */
 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-  <solid android:color="@color/ax_blur_surface_container_expressive_tint"/>
+  <solid android:color="@color/ax_blur_surface_container_expressive"/>
   <corners android:radius="@dimen/global_actions_corner_radius" />
 </shape>
