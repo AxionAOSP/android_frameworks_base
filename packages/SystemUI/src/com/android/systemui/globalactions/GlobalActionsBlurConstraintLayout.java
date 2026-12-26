@@ -16,9 +16,14 @@
 package com.android.systemui.globalactions;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewOutlineProvider;
 
 import com.android.axion.blur.AxBlurColors;
 import com.android.axion.blur.BlurEngine;
@@ -27,14 +32,37 @@ import com.android.systemui.res.R;
 
 public class GlobalActionsBlurConstraintLayout extends LaunchableConstraintLayout {
     private final BlurEngine mBackdropBlur;
+    private final GradientDrawable mFallbackBackground = new GradientDrawable();
     private final float mCornerRadius;
 
     public GlobalActionsBlurConstraintLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
         mBackdropBlur = new BlurEngine(this);
-        mBackdropBlur.setOverlayColor(AxBlurColors.surfaceContainerTint(context));
         mBackdropBlur.setEnabled(true);
         mCornerRadius = context.getResources().getDimension(R.dimen.global_actions_corner_radius);
+        mFallbackBackground.setCornerRadius(mCornerRadius);
+        // Backdrop blur or solid fallback is drawn directly in draw(); keep outline for elevation.
+        setWillNotDraw(false);
+        setBackground(null);
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), mCornerRadius);
+            }
+        });
+        updateColors();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateColors();
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateColors();
     }
 
     @Override
@@ -50,7 +78,19 @@ public class GlobalActionsBlurConstraintLayout extends LaunchableConstraintLayou
 
     @Override
     public void draw(Canvas canvas) {
-        mBackdropBlur.draw(canvas, 0, 0, getWidth(), getHeight(), mCornerRadius, 255);
+        boolean drewBlur = mBackdropBlur.draw(
+                canvas, 0, 0, getWidth(), getHeight(), mCornerRadius, 255);
+        if (!drewBlur && getWidth() > 0 && getHeight() > 0) {
+            mFallbackBackground.setBounds(0, 0, getWidth(), getHeight());
+            mFallbackBackground.draw(canvas);
+        }
         super.draw(canvas);
+    }
+
+    private void updateColors() {
+        Context context = getContext();
+        mBackdropBlur.setOverlayColor(AxBlurColors.surfaceContainerTint(context));
+        mFallbackBackground.setColor(AxBlurColors.surfaceContainer(context));
+        invalidate();
     }
 }

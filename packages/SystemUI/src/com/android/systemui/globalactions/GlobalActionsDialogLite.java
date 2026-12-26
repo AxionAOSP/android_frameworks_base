@@ -3327,7 +3327,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
             if (QsInCompose.isEnabled()) {
                 View v = findViewById(R.id.list);
-                v.setBackgroundTintList(AxBlurColors.surfaceContainerTintList(getContext()));
+                if (!(v instanceof GlobalActionsBlurConstraintLayout)) {
+                    v.setBackgroundTintList(ColorStateList.valueOf(
+                            AxBlurColors.surfaceContainer(getContext())));
+                }
             }
 
             // If user entered from the lock screen and smart lock was enabled, disable it
