@@ -1338,6 +1338,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                         + mShortPressOnPowerBehavior);
 
         if (count == 2) {
+            if (interactive && android.provider.Settings.Secure.getIntForUser(
+                    mContext.getContentResolver(),
+                    android.app.axfreeform.AxFreeformManager.SETTING_POWER_DOUBLE_TAP,
+                    0, mCurrentUserId) == 1) {
+                android.app.axfreeform.AxFreeformManager freeform =
+                        android.app.axfreeform.AxFreeformManager.from(mContext);
+                if (freeform != null) {
+                    freeform.toggleSidebar();
+                    return;
+                }
+            }
             powerMultiPressAction(eventTime, interactive, mDoublePressOnPowerBehavior);
         } else if (count == 3) {
             powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
@@ -1671,6 +1682,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
         if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
             return 3;
+        }
+        if (android.provider.Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                android.app.axfreeform.AxFreeformManager.SETTING_POWER_DOUBLE_TAP,
+                0, mCurrentUserId) == 1) {
+            return 2;
         }
         if (mDoublePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
             return 2;

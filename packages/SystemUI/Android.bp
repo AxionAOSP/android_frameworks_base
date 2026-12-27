@@ -515,6 +515,7 @@ android_library {
         ":ReleaseJavaFiles",
         ":ax_dragonite_systemui_sources",
         ":ax_essentials_systemui_sources",
+        ":ax_freeform_systemui_sources",
         ":ax_systemui_sources",
         "compose/features/src/**/*.kt",
         "compose/facade/enabled/src/**/*.kt",

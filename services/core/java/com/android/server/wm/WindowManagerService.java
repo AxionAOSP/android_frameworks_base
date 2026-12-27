@@ -9453,6 +9453,19 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
+    void flushPendingOutsideFocusForFlexibleLocked() {
+        final Runnable pending = mPointerDownOutsideFocusRunnable;
+        if (pending == null) {
+            return;
+        }
+        final WindowState curFocus = getFocusedWindowLocked();
+        if (curFocus != null && curFocus.getTask() != null
+                && curFocus.getTask().isAxFlexibleTask()) {
+            clearPointerDownOutsideFocusRunnable();
+            pending.run();
+        }
+    }
+
     private boolean shouldDelayTouchOutside(InputTarget t) {
         final ActivityRecord activity = t.getActivityRecord();
         final Task task = activity != null ? activity.getTask() : null;
@@ -9475,7 +9488,8 @@ public class WindowManagerService extends IWindowManager.Stub
         // the gesture zones, delay handling the touch-outside event to prevent refocusing the
         // the non-top windows during the gesture.
         final boolean shouldDelayTouchForFreeform =
-                task != null && task.getWindowingMode() == WINDOWING_MODE_FREEFORM;
+                task != null && task.getWindowingMode() == WINDOWING_MODE_FREEFORM
+                        && !task.isAxFlexibleTask();
 
         // If non of the above cases are true, handle the touch-outside event directly.
         return shouldDelayTouchForEmbeddedActivity || shouldDelayTouchForFreeform;
@@ -9536,6 +9550,17 @@ public class WindowManagerService extends IWindowManager.Stub
             WindowState curFocusedWindow = getFocusedWindow();
             if (curFocusedWindow != null && homeTda != null
                     && curFocusedWindow.isDescendantOf(homeTda)) {
+                if (curFocusedWindow.getTask() != null
+                        && curFocusedWindow.getTask().isAxFlexibleTask()) {
+                    final ActivityRecord homeActivity = touchedActivity != null
+                            ? touchedActivity : task.topRunningActivity();
+                    if (homeActivity != null && task.getDisplayContent() != null) {
+                        mAtmService.setLastResumedActivityUncheckLocked(
+                                homeActivity, "tapHomeBehindFlexible");
+                        task.getDisplayContent().setFocusedApp(homeActivity);
+                        updateFocusedWindowLocked(UPDATE_FOCUS_NORMAL, true);
+                    }
+                }
                 return;
             }
         }

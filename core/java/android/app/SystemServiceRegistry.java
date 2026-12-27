@@ -42,6 +42,7 @@ import android.app.appfunctions.AppFunctionManagerConfiguration;
 import android.app.appfunctions.IAppFunctionManager;
 import android.app.appsearch.AppSearchManagerFrameworkInitializer;
 import android.app.blob.BlobStoreManagerFrameworkInitializer;
+import android.app.axfreeform.AxFreeformManager;
 import android.app.contentsuggestions.ContentSuggestionsManager;
 import android.app.contentsuggestions.IContentSuggestionsManager;
 import android.app.contextualsearch.ContextualSearchManager;
@@ -957,6 +958,13 @@ public final class SystemServiceRegistry {
             @Override
             public AxSandboxManager createService(ContextImpl ctx) {
                 return new AxSandboxManager(ctx.getOuterContext());
+            }});
+
+        registerService(Context.AX_FREEFORM_SERVICE, AxFreeformManager.class,
+                new CachedServiceFetcher<AxFreeformManager>() {
+            @Override
+            public AxFreeformManager createService(ContextImpl ctx) {
+                return new AxFreeformManager(ctx.getOuterContext());
             }});
 
         registerService(Context.CAMERA_SERVICE, CameraManager.class,

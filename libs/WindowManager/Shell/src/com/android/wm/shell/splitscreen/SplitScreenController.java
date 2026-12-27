@@ -779,7 +779,7 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
                 SPLIT_INDEX_UNDEFINED);
     }
 
-    private void startIntentAndTask(PendingIntent pendingIntent, int userId1,
+    public void startIntentAndTask(PendingIntent pendingIntent, int userId1,
             @Nullable Bundle options1, int taskId, @Nullable Bundle options2,
             @SplitPosition int splitPosition, @PersistentSnapPosition int snapPosition,
             @Nullable RemoteTransition remoteTransition, InstanceId instanceId) {

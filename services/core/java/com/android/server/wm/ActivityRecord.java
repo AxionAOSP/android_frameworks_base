@@ -62,6 +62,9 @@ import static android.content.pm.ActivityInfo.CONFIG_RESOURCES_UNUSED;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE;
 import static android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE;
+import static android.content.pm.ActivityInfo.CONFIG_COLOR_MODE;
+import static android.content.pm.ActivityInfo.CONFIG_DENSITY;
+import static android.content.pm.ActivityInfo.CONFIG_TOUCHSCREEN;
 import static android.content.pm.ActivityInfo.CONFIG_UI_MODE;
 import static android.content.pm.ActivityInfo.CONFIG_WINDOW_CONFIGURATION;
 import static android.content.pm.ActivityInfo.FLAG_ALWAYS_FOCUSABLE;
@@ -134,6 +137,7 @@ import static android.os.Build.VERSION_CODES.O;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.Process.SYSTEM_UID;
 import static android.view.Display.INVALID_DISPLAY;
+import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManager.ACTIVITY_EMBEDDING_GUARD_WITH_ANDROID_15;
 import static android.view.WindowManager.ENABLE_ACTIVITY_EMBEDDING_FOR_ANDROID_15;
 import static android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD;
@@ -3242,6 +3246,16 @@ final class ActivityRecord extends WindowToken {
      *         windowing mode if it is in the given {@link TaskDisplayArea}.
      */
     boolean supportsFreeformInDisplayArea(@Nullable TaskDisplayArea tda) {
+        if (tda != null && tda.getDisplayId() == DEFAULT_DISPLAY
+                && mAtmService.mSupportsFreeformWindowManagement
+                && (tda.mDisplayContent == null
+                        || !tda.mDisplayContent.getDisplayPolicy().isAxPcModeEnabled())
+                && !isActivityTypeHome()
+                && !isActivityTypeRecents()
+                && !isActivityTypeDream()
+                && !android.view.AxFreeformWindowingHelper.isPackageBlacklisted(packageName)) {
+            return true;
+        }
         return tda != null
                 && tda.isWindowingModeSupported(WINDOWING_MODE_FREEFORM,
                         mAtmService.mSupportsMultiWindow,
@@ -8622,7 +8636,7 @@ final class ActivityRecord extends WindowToken {
                 Configuration.configurationDiffToString(changes & ~(info.getRealConfigChanged())),
                 mLastReportedConfiguration);
 
-        if (shouldRelaunchLocked(changes, mTmpConfig)) {
+        if (shouldRelaunchLocked(changes, mTmpConfig, displayChanged)) {
             final boolean displayMayChange = mTmpConfig.windowConfiguration.getDisplayRotation()
                     != getWindowConfiguration().getDisplayRotation()
                     || !mTmpConfig.windowConfiguration.getMaxBounds().equals(
@@ -8688,7 +8702,8 @@ final class ActivityRecord extends WindowToken {
      * @param changesConfig the configuration that was used to calculate the given changes via a
      *        call to getConfigurationChanges.
      */
-    private boolean shouldRelaunchLocked(int changes, Configuration changesConfig) {
+    private boolean shouldRelaunchLocked(int changes, Configuration changesConfig,
+            boolean displayChanged) {
         int configChanged = info.getRealConfigChanged();
         if (android.content.res.Flags.handleAllConfigChanges()) {
             if ((configChanged & CONFIG_RESOURCES_UNUSED) != 0) {
@@ -8721,6 +8736,15 @@ final class ActivityRecord extends WindowToken {
         // Some apps relaunch unexpectedly with display move and crash.
         configChanged |= mAppCompatController.getDisplayCompatModePolicy()
                 .getDisplayCompatModeConfigMask();
+
+        final boolean isOnFreeformDisplay = mDisplayContent != null
+                && mDisplayContent.getDisplayInfo().uniqueId != null
+                && mDisplayContent.getDisplayInfo().uniqueId.startsWith("axion-freeform:");
+        if (isOnFreeformDisplay || (displayChanged && getDisplayId() == DEFAULT_DISPLAY)) {
+            configChanged |= CONFIG_DENSITY | CONFIG_SCREEN_SIZE | CONFIG_SMALLEST_SCREEN_SIZE
+                    | CONFIG_SCREEN_LAYOUT | CONFIG_ORIENTATION | CONFIG_COLOR_MODE
+                    | CONFIG_TOUCHSCREEN;
+        }
 
         return (changes & (~configChanged)) != 0;
     }

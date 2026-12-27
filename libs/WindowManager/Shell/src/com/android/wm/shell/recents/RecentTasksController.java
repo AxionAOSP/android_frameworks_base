@@ -537,6 +537,9 @@ public class RecentTasksController implements TaskStackListenerCallback,
             // We don't current send pinned tasks as a part of recent or running tasks
             return true;
         }
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) {
+            return true;
+        }
         if (isWallpaperTask(taskInfo)) {
             // Don't add the fullscreen wallpaper task as an entry in grouped tasks
             return true;

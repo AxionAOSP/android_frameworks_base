@@ -630,6 +630,9 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             return;
         }
         try {
+            final BackMotionEvent startEv = touchTracker.createStartEvent();
+            com.android.wm.shell.freeform.AxFlexibleShellBridge.onBeforeStartBackNavigation(
+                    startEv.getTouchX(), startEv.getTouchY(), startEv.getSwipeEdge());
             startLatencyTracking();
             if (mBackAnimationAdapter != null
                     && mShellBackAnimationRegistry.hasSupportedAnimatorsChanged()) {

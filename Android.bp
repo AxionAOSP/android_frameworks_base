@@ -338,6 +338,7 @@ java_defaults {
             "media/aidl",
         ],
         include_dirs: [
+            "axion_sdk/ax_freeform/common/src",
             "frameworks/av/media/aidl",
             "frameworks/native/libs/permission/aidl",
             "packages/modules/Bluetooth/framework/aidl-export",

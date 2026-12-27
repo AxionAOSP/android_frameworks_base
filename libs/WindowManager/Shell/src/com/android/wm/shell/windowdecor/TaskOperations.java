@@ -21,6 +21,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 
 import android.app.ActivityManager.RunningTaskInfo;
+import android.app.axfreeform.AxFreeformManager;
 import android.content.Context;
 import android.hardware.input.InputManager;
 import android.os.IBinder;
@@ -85,6 +86,10 @@ public class TaskOperations {
             int taskId,
             boolean isLastTask,
             WindowContainerTransaction wct) {
+        AxFreeformManager freeform = AxFreeformManager.from(mContext);
+        if (freeform != null) {
+            freeform.minimizeFreeformTask(taskId);
+        }
         wct.reorder(taskToken, false);
         return mTransitionStarter.startMinimizedModeTransition(wct, taskId, isLastTask);
     }

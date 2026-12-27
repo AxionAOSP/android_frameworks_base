@@ -1335,12 +1335,14 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
                         // When the activity needs to be moved to PIP while the Task is not in PIP,
                         // it can be moved to a new created PIP Task, so WINDOWING_MODE_PINNED is
                         // always valid for Task as long as the device supports it.
-                        || (windowingMode == WINDOWING_MODE_PINNED && supportsPip);
+                        || (windowingMode == WINDOWING_MODE_PINNED && supportsPip)
+                        || (windowingMode == WINDOWING_MODE_FREEFORM && supportsFreeform);
                 supportsPip &= !task.isDisablePip();
             } else if (r != null) {
                 supportsFreeform = r.supportsFreeformInDisplayArea(this);
                 supportsPip = r.canEnterPictureInPicture();
-                supportsMultiWindow = r.supportsMultiWindowInDisplayArea(this);
+                supportsMultiWindow = r.supportsMultiWindowInDisplayArea(this)
+                        || (windowingMode == WINDOWING_MODE_FREEFORM && supportsFreeform);
             }
         }
 

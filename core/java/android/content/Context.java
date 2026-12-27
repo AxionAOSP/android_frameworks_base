@@ -6273,6 +6273,11 @@ public abstract class Context {
     public static final String ROLE_SERVICE = "role";
 
     /**
+     * @hide
+     */
+    public static final String AX_FREEFORM_SERVICE = "ax_freeform";
+
+    /**
      * Use with {@link #getSystemService(String)} to retrieve a
      * {@link android.hardware.camera2.CameraManager} for interacting with
      * camera devices.

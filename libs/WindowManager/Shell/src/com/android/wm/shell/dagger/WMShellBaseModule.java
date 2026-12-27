@@ -51,6 +51,7 @@ import com.android.wm.shell.WindowManagerShellWrapper;
 import com.android.wm.shell.activityembedding.ActivityEmbeddingController;
 import com.android.wm.shell.appzoomout.AppZoomOut;
 import com.android.wm.shell.appzoomout.AppZoomOutController;
+import com.android.wm.shell.freeform.AxFlexibleShellBridge;
 import com.android.wm.shell.back.BackAnimation;
 import com.android.wm.shell.back.BackAnimationBackground;
 import com.android.wm.shell.back.BackAnimationController;
@@ -906,6 +907,34 @@ public abstract class WMShellBaseModule {
 
     @WMSingleton
     @Provides
+    static AxFlexibleShellBridge provideAxFlexibleShellBridge(
+            ShellInit shellInit,
+            ShellController shellController,
+            ShellTaskOrganizer shellTaskOrganizer,
+            RootTaskDisplayAreaOrganizer rootTaskDisplayAreaOrganizer,
+            DisplayController displayController,
+            DisplayImeController displayImeController,
+            Transitions transitions,
+            Optional<SplitScreenController> splitScreenController,
+            @ShellMainThread Handler mainHandler,
+            @ShellMainThread ShellExecutor mainExecutor,
+            @ShellAnimationThread Handler animHandler) {
+        return new AxFlexibleShellBridge(
+                shellInit,
+                shellController,
+                shellTaskOrganizer,
+                rootTaskDisplayAreaOrganizer,
+                displayController,
+                displayImeController,
+                transitions,
+                splitScreenController,
+                mainHandler,
+                mainExecutor,
+                animHandler);
+    }
+
+    @WMSingleton
+    @Provides
     static RootDisplayAreaOrganizer provideRootDisplayAreaOrganizer(
             @ShellMainThread ShellExecutor mainExecutor, ShellInit shellInit) {
         return new RootDisplayAreaOrganizer(mainExecutor, shellInit);
@@ -1192,6 +1221,7 @@ public abstract class WMShellBaseModule {
             Transitions transitions,
             StartingWindowController startingWindow,
             ProtoLogController protoLogController,
+            AxFlexibleShellBridge axFlexibleShellBridge,
             @ShellCreateTriggerOverride Optional<Object> overriddenCreateTrigger) {
         return new Object();
     }

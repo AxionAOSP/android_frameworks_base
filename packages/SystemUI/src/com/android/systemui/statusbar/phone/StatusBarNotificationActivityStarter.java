@@ -26,6 +26,10 @@ import static com.android.systemui.statusbar.phone.CentralSurfaces.getActivityOp
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.AxSandboxManager;
+import android.app.FreeformLauncher;
+import android.app.axfreeform.AxFreeformManager;
+import android.provider.Settings;
+import android.view.AxFreeformWindowingHelper;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.PendingIntent;
@@ -543,6 +547,43 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                             mCommandQueue,
                             displayId,
                             isActivityIntent);
+
+            Notification hunNotif = entry != null && entry.getSbn() != null
+                    ? entry.getSbn().getNotification() : null;
+            boolean isCallOrFullScreenHun = hunNotif != null
+                    && (Notification.CATEGORY_CALL.equals(hunNotif.category)
+                            || Notification.CATEGORY_ALARM.equals(hunNotif.category)
+                            || hunNotif.isStyle(Notification.CallStyle.class)
+                            || hunNotif.fullScreenIntent != null);
+            if (isActivityIntent && entry != null && entry.isRowPinned()
+                    && !isCallOrFullScreenHun
+                    && !mKeyguardStateController.isShowing()
+                    && Settings.Secure.getIntForUser(
+                            mContext.getContentResolver(),
+                            AxFreeformManager.SETTING_HUN_FREEFORM_ENABLED,
+                            0, mUserTracker.getUserId()) == 1) {
+                String targetPkg = intent.getCreatorPackage();
+                if (targetPkg != null && !AxFreeformWindowingHelper.isPackageBlacklisted(targetPkg)) {
+                    android.graphics.Rect startBounds = null;
+                    if (row != null && row.getWidth() > 0 && row.getHeight() > 0) {
+                        int[] loc = new int[2];
+                        row.getLocationOnScreen(loc);
+                        startBounds = new android.graphics.Rect(
+                                loc[0], loc[1], loc[0] + row.getWidth(), loc[1] + row.getHeight());
+                    }
+                    AxFreeformManager.launchPendingIntent(
+                            intent,
+                            fillInIntent,
+                            targetPkg,
+                            entry.getSbn().getUser().getIdentifier(),
+                            startBounds);
+                    mHeadsUpManager.unpinAll(true);
+                    final NotificationVisibility nv = mVisibilityProvider.obtain(entry, true);
+                    mClickNotifier.onNotificationClick(entry.getKey(), nv);
+                    mShadeController.collapseOnMainThread();
+                    return;
+                }
+            }
 
             if (ActivityTransitionAnimator.Companion.shellMigrationEnabled()) {
                 ActivityTransitionAnimator.Controller controllerWithCookie =

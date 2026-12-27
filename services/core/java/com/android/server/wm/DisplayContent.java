@@ -900,6 +900,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         // Descend through all of the app tokens and find the first that either matches
         // win.mActivityRecord (return win) or mFocusedApp (return null).
         if (activity != null && w.mAttrs.type != TYPE_APPLICATION_STARTING) {
+            final Task focusedTask = focusedApp.getTask();
+            final Task candidateTask = activity.getTask();
+            if (focusedTask != null && candidateTask != null
+                    && !focusedTask.isAxFlexibleTask() && candidateTask.isAxFlexibleTask()) {
+                return false;
+            }
             if (focusedApp.compareTo(activity) > 0) {
                 // App root task below focused app root task. No focus for you!!!
                 ProtoLog.v(WM_DEBUG_FOCUS_LIGHT,

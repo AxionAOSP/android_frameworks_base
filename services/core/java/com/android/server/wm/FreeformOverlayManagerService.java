@@ -52,52 +52,30 @@ public class FreeformOverlayManagerService extends SystemService {
     }
 
     private final class FreeformOverlayManagerImpl extends IFreeformOverlayManager.Stub {
-        private static final String EDGE_SERVICE_PACKAGE = "com.android.edge.bar";
-        private static final String EDGE_SERVICE_CLASS = "com.android.edge.bar.EdgeService";
-        private static final String ACTION_LAUNCH_FREEFORM = "com.android.edge.bar.ACTION_LAUNCH_FREEFORM";
-        private static final String ACTION_BRING_ALL_TO_BACK = "com.android.edge.bar.ACTION_BRING_ALL_TO_BACK";
-        private static final String ACTION_LAUNCH_DESKTOP_FREEFORM = "com.android.edge.bar.ACTION_LAUNCH_DESKTOP_FREEFORM";
+        private static final String EDGE_SERVICE_PACKAGE = "com.android.axion.freeform";
+        private static final String EDGE_SERVICE_CLASS = "com.android.axion.freeform.service.FreeformMonitorService";
+        private static final String ACTION_LAUNCH_FREEFORM = "com.android.axion.freeform.ACTION_LAUNCH_FREEFORM";
+        private static final String ACTION_BRING_ALL_TO_BACK = "com.android.axion.freeform.ACTION_BRING_ALL_TO_BACK";
+        private static final String ACTION_LAUNCH_DESKTOP_FREEFORM = "com.android.axion.freeform.ACTION_LAUNCH_DESKTOP_FREEFORM";
         private static final String EXTRA_PACKAGE_NAME = "package_name";
         private static final String EXTRA_ACTIVITY_NAME = "activity_name";
         
         @Override
         public void launchInFreeform(String packageName) {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                Intent intent = new Intent(ACTION_LAUNCH_FREEFORM);
-                intent.setClassName(EDGE_SERVICE_PACKAGE, EDGE_SERVICE_CLASS);
-                intent.putExtra(EXTRA_PACKAGE_NAME, packageName);
-                getContext().startServiceAsUser(intent, UserHandle.CURRENT);
-            } finally {
-                Binder.restoreCallingIdentity(token);
-            }
+            android.app.axfreeform.AxFreeformManager.launch(packageName);
         }
 
         @Override
         public void launchInFreeformActivity(String packageName, String activityName) {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                Intent intent = new Intent(ACTION_LAUNCH_FREEFORM);
-                intent.setClassName(EDGE_SERVICE_PACKAGE, EDGE_SERVICE_CLASS);
-                intent.putExtra(EXTRA_PACKAGE_NAME, packageName);
-                if (activityName != null) {
-                    intent.putExtra(EXTRA_ACTIVITY_NAME, activityName);
-                }
-                getContext().startServiceAsUser(intent, UserHandle.CURRENT);
-            } finally {
-                Binder.restoreCallingIdentity(token);
-            }
+            android.app.axfreeform.AxFreeformManager.launch(packageName, activityName);
         }
 
         @Override
         public void bringAllWindowsToBack() {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                Intent intent = new Intent(ACTION_BRING_ALL_TO_BACK);
-                intent.setClassName(EDGE_SERVICE_PACKAGE, EDGE_SERVICE_CLASS);
-                getContext().startServiceAsUser(intent, UserHandle.CURRENT);
-            } finally {
-                Binder.restoreCallingIdentity(token);
+            android.app.axfreeform.AxFreeformManager mgr =
+                    android.app.axfreeform.AxFreeformManager.from(getContext());
+            if (mgr != null) {
+                mgr.bringAllWindowsToBack();
             }
         }
 
@@ -198,11 +176,31 @@ public class FreeformOverlayManagerService extends SystemService {
             try {
                 IActivityTaskManager atm = ActivityTaskManager.getService();
                 List<android.app.ActivityManager.RunningTaskInfo> tasks =
-                        atm.getTasks(1, false, false, displayId);
-                if (tasks != null && !tasks.isEmpty()) {
-                    int taskId = tasks.get(0).taskId;
-                    atm.moveRootTaskToDisplayOnTopOrBottom(taskId, Display.DEFAULT_DISPLAY, false);
-                    Slog.i(TAG, "Minimized task " + taskId + " from display " + displayId);
+                        atm.getTasks(16, false, false, displayId);
+                if (tasks == null || tasks.isEmpty()) {
+                    return;
+                }
+                ActivityTaskManagerService atms = (atm instanceof ActivityTaskManagerService)
+                        ? (ActivityTaskManagerService) atm : null;
+                if (atms != null) {
+                    synchronized (atms.mGlobalLock) {
+                        atms.deferWindowLayout();
+                        try {
+                            for (android.app.ActivityManager.RunningTaskInfo info : tasks) {
+                                atms.moveRootTaskToDisplayOnTopOrBottom(
+                                        info.taskId, Display.DEFAULT_DISPLAY, false);
+                                Slog.i(TAG, "Minimized task " + info.taskId
+                                        + " from display " + displayId);
+                            }
+                        } finally {
+                            atms.continueWindowLayout();
+                        }
+                    }
+                } else {
+                    for (android.app.ActivityManager.RunningTaskInfo info : tasks) {
+                        atm.moveRootTaskToDisplayOnTopOrBottom(
+                                info.taskId, Display.DEFAULT_DISPLAY, false);
+                    }
                 }
             } catch (RemoteException e) {
                 Slog.e(TAG, "Failed to minimize task on display " + displayId, e);

@@ -352,6 +352,9 @@ class DisplayWindowSettings {
 
         final DisplayInfo displayInfo = dc.getDisplayInfo();
         final SettingsProvider.SettingsEntry settings = mSettingsProvider.getSettings(displayInfo);
+        if (displayInfo.uniqueId != null && displayInfo.uniqueId.startsWith("axion-freeform:")) {
+            return DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        }
 
         if (settings.mImePolicy != null) {
             return settings.mImePolicy;

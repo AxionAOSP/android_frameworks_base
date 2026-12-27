@@ -85,7 +85,9 @@ class TaskStackTransitionObserver(
             }
 
             val taskInfo = change.taskInfo
-            if (taskInfo == null || taskInfo.taskId == -1) {
+            if (taskInfo == null || taskInfo.taskId == -1 ||
+                com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)
+            ) {
                 continue
             }
 
@@ -123,7 +125,13 @@ class TaskStackTransitionObserver(
         for (change in changesReversed) {
             val taskInfo = change.taskInfo
             if (taskInfo == null || taskInfo.taskId == -1) {
-                // Not a valid task
+                continue
+            }
+            if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) {
+                if (visibleTasks.removeIf { it.taskId == taskInfo.taskId }) {
+                    notifyChanges = true
+                }
+                pendingCloseTasks.removeIf { it.taskId == taskInfo.taskId }
                 continue
             }
 

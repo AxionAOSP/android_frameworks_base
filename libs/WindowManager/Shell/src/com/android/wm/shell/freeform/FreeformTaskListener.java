@@ -96,6 +96,9 @@ public class FreeformTaskListener implements ShellTaskOrganizer.TaskListener,
 
     @Override
     public void onTaskAppeared(RunningTaskInfo taskInfo, SurfaceControl leash) {
+        if (AxFlexibleShellBridge.isManagedTask(taskInfo)) {
+            return;
+        }
         if (mTasks.get(taskInfo.taskId) != null) {
             throw new IllegalStateException("Task appeared more than once: #" + taskInfo.taskId);
         }
@@ -119,6 +122,9 @@ public class FreeformTaskListener implements ShellTaskOrganizer.TaskListener,
 
     @Override
     public void onTaskVanished(RunningTaskInfo taskInfo) {
+        if (AxFlexibleShellBridge.isManagedTask(taskInfo) && mTasks.get(taskInfo.taskId) == null) {
+            return;
+        }
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TASK_ORG, "Freeform Task Vanished: #%d",
                 taskInfo.taskId);
         mTasks.remove(taskInfo.taskId);
@@ -152,7 +158,13 @@ public class FreeformTaskListener implements ShellTaskOrganizer.TaskListener,
 
     @Override
     public void onTaskInfoChanged(RunningTaskInfo taskInfo) {
+        if (AxFlexibleShellBridge.isManagedTask(taskInfo)) {
+            return;
+        }
         final State state = mTasks.get(taskInfo.taskId);
+        if (state == null) {
+            return;
+        }
 
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TASK_ORG, "Freeform Task Info Changed: #%d",
                 taskInfo.taskId);

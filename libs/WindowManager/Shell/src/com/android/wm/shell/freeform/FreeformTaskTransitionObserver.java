@@ -109,12 +109,35 @@ public class FreeformTaskTransitionObserver implements Transitions.TransitionObs
         mTransitions.registerObserver(this);
     }
 
+    private static boolean isPureAxFlexibleTransition(@NonNull TransitionInfo info) {
+        boolean sawManaged = false;
+        for (TransitionInfo.Change change : info.getChanges()) {
+            if ((change.getFlags() & TransitionInfo.FLAG_IS_WALLPAPER) != 0) {
+                continue;
+            }
+            final ActivityManager.RunningTaskInfo ti = change.getTaskInfo();
+            if (ti == null) {
+                continue;
+            }
+            if (AxFlexibleShellBridge.isManagedTask(ti)) {
+                sawManaged = true;
+            } else {
+                return false;
+            }
+        }
+        return sawManaged;
+    }
+
     @Override
     public void onTransitionReady(
             @NonNull IBinder transition,
             @NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction startT,
             @NonNull SurfaceControl.Transaction finishT) {
+        if (isPureAxFlexibleTransition(info)) {
+            mFocusTransitionObserver.updateFocusState(info);
+            return;
+        }
         if (DesktopExperienceFlags.ENABLE_INORDER_TRANSITION_CALLBACKS_FOR_DESKTOP.isTrue()) {
             mDesktopInOrderTransitionObserver.ifPresent(
                     o -> o.onTransitionReady(transition, info, startT, finishT));
@@ -216,6 +239,9 @@ public class FreeformTaskTransitionObserver implements Transitions.TransitionObs
 
         final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
         if (taskInfo == null || taskInfo.taskId == -1) {
+            return true;
+        }
+        if (AxFlexibleShellBridge.isManagedTask(taskInfo)) {
             return true;
         }
         // Filter out non-leaf tasks. Freeform/fullscreen don't nest tasks, but split-screen

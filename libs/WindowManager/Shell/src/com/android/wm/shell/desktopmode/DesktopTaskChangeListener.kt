@@ -40,6 +40,7 @@ class DesktopTaskChangeListener(
     private val perceptibleTasks: MutableSet<Int> = mutableSetOf()
 
     override fun onTaskOpening(taskInfo: RunningTaskInfo) {
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) return
         val desktopRepository: DesktopRepository =
             desktopUserRepositories.getProfile(taskInfo.userId)
         val isFreeformTask = taskInfo.isFreeform
@@ -91,6 +92,7 @@ class DesktopTaskChangeListener(
     }
 
     override fun onTaskChanging(taskInfo: RunningTaskInfo) {
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) return
         val desktopRepository: DesktopRepository =
             desktopUserRepositories.getProfile(taskInfo.userId)
         val isFreeformTask = taskInfo.isFreeform
@@ -204,6 +206,7 @@ class DesktopTaskChangeListener(
     }
 
     override fun onTaskMovingToFront(taskInfo: RunningTaskInfo) {
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) return
         if (
             !desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId) &&
                 DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue
@@ -257,6 +260,7 @@ class DesktopTaskChangeListener(
     }
 
     override fun onTaskMovingToBack(taskInfo: RunningTaskInfo) {
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) return
         if (
             !desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId) &&
                 DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue
@@ -294,6 +298,7 @@ class DesktopTaskChangeListener(
     }
 
     override fun onTaskClosing(taskInfo: RunningTaskInfo) {
+        if (com.android.wm.shell.freeform.AxFlexibleShellBridge.isManagedTask(taskInfo)) return
         if (
             !desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId) &&
                 DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue

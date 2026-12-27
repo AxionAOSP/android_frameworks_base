@@ -439,6 +439,14 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
             return false;
         }
 
+        // Do not spawn unmanaged raw AOSP freeform root tasks when a leash-scaled phone flexible
+        // window opens an external app via FLAG_ACTIVITY_NEW_TASK; same-task sub-activities stay
+        // inside the organizer RootTask via isNonRootLeafTask inheritance.
+        if (source.getTask().isAxFlexibleTask()
+                && (targetTask == null || !targetTask.isAxFlexibleTask())) {
+            return false;
+        }
+
         // Only fullscreen and freeform sources are allowed to inherit their windowing mode.
         final int sourceWindowingMode = source.getTask().getWindowingMode();
         if (sourceWindowingMode != WINDOWING_MODE_FULLSCREEN

@@ -1909,7 +1909,37 @@ class Task extends TaskFragment {
      * @return whether this task supports freeform multi-window if it is in the given
      *         {@link TaskDisplayArea}.
      */
+    boolean isAxFlexibleTask() {
+        if (getDisplayId() != DEFAULT_DISPLAY || !inFreeformWindowingMode()) {
+            return false;
+        }
+        if (mDisplayContent != null && mDisplayContent.getDisplayPolicy().isAxPcModeEnabled()) {
+            return false;
+        }
+        final Task rootTask = getRootTask();
+        return mCreatedByOrganizer || (rootTask != null && rootTask.mCreatedByOrganizer);
+    }
+
+    boolean supportsAxFlexibleOnDefaultDisplay(@Nullable TaskDisplayArea tda) {
+        if (tda == null || tda.getDisplayId() != DEFAULT_DISPLAY
+                || !mAtmService.mSupportsFreeformWindowManagement) {
+            return false;
+        }
+        if (tda.mDisplayContent != null
+                && tda.mDisplayContent.getDisplayPolicy().isAxPcModeEnabled()) {
+            return false;
+        }
+        if (isActivityTypeHome() || isActivityTypeRecents() || isActivityTypeDream()) {
+            return false;
+        }
+        final String pkg = getBasePackageName();
+        return pkg == null || !android.view.AxFreeformWindowingHelper.isPackageBlacklisted(pkg);
+    }
+
     boolean supportsFreeformInDisplayArea(@Nullable TaskDisplayArea tda) {
+        if (supportsAxFlexibleOnDefaultDisplay(tda)) {
+            return true;
+        }
         return tda != null
                 && tda.isWindowingModeSupported(WINDOWING_MODE_FREEFORM,
                         mAtmService.mSupportsMultiWindow,
@@ -1971,7 +2001,7 @@ class Task extends TaskFragment {
      * @return True if the requested bounds are okay for a resizing request.
      */
     private boolean canResizeToBounds(Rect bounds) {
-        if (bounds == null || !inFreeformWindowingMode()) {
+        if (bounds == null || !inFreeformWindowingMode() || isAxFlexibleTask()) {
             // Note: If not on the freeform workspace, we ignore the bounds.
             return true;
         }
@@ -2344,6 +2374,17 @@ class Task extends TaskFragment {
     /** Computes bounds for {@link WindowConfiguration#WINDOWING_MODE_FREEFORM}. */
     private void computeFreeformBounds(@NonNull Rect outBounds,
             @NonNull Configuration newParentConfig) {
+        if (isAxFlexibleTask()) {
+            final Task rootTask = getRootTask();
+            if (rootTask != null && rootTask != this && !rootTask.getBounds().isEmpty()) {
+                outBounds.set(rootTask.getBounds());
+            }
+            if (!outBounds.isEmpty()) {
+                // Flexible tasks render at fixed full-phone logical bounds while WMShell
+                // matrix-scales the root task leash; do not clamp logical bounds to stable insets.
+                return;
+            }
+        }
         // by policy, make sure the window remains within parent somewhere
         final float density =
                 ((float) newParentConfig.densityDpi) / DisplayMetrics.DENSITY_DEFAULT;

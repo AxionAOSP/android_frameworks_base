@@ -16,6 +16,7 @@
 package android.app;
 
 import android.os.IBinder;
+import android.app.axfreeform.AxFreeformManager;
 import android.os.ServiceManager;
 import android.util.Log;
 import android.view.Surface;
@@ -40,7 +41,9 @@ public class FreeformLauncher {
             IFreeformOverlayManager service = getService();
             if (service != null) {
                 service.launchInFreeform(packageName);
+                return;
             }
+            AxFreeformManager.launch(packageName);
         } catch (Exception e) {
             Log.e(TAG, "Failed to launch in freeform", e);
         }
@@ -56,7 +59,9 @@ public class FreeformLauncher {
                 } else {
                     service.launchInFreeform(packageName);
                 }
+                return;
             }
+            AxFreeformManager.launch(packageName, activityName);
         } catch (Exception e) {
             Log.e(TAG, "Failed to launch in freeform", e);
         }

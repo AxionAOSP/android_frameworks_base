@@ -117,6 +117,11 @@ class DesktopModeLaunchParamsModifier implements LaunchParamsModifier {
                 task, options, source, currentParams, activity, request, this::appendLog);
         outParams.mPreferredTaskDisplayArea = suggestedDisplayArea;
         final DisplayContent display = suggestedDisplayArea.mDisplayContent;
+        if (display != null && display.getDisplayId() == android.view.Display.DEFAULT_DISPLAY
+                && !display.getDisplayPolicy().isAxPcModeEnabled()) {
+            appendLog("skipping desktop launch params on phone default display");
+            return RESULT_SKIP;
+        }
         appendLog("display-id=" + display.getDisplayId()
                 + " task-display-area-windowing-mode=" + suggestedDisplayArea.getWindowingMode()
                 + " suggested-display-area=" + suggestedDisplayArea);
@@ -376,7 +381,8 @@ class DesktopModeLaunchParamsModifier implements LaunchParamsModifier {
         //  if there are not visible freeform tasks but a freeform activity is now launching, it
         //  will force the device into desktop mode.
         final Task visibleFreeformTask = task.getDisplayContent().getTask(
-                t -> t.inFreeformWindowingMode() && t.isVisibleRequested());
+                t -> t.inFreeformWindowingMode() && !t.isAxFlexibleTask()
+                        && t.isVisibleRequested());
         return visibleFreeformTask != null;
     }
 
