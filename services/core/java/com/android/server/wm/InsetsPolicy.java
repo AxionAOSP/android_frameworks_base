@@ -725,6 +725,12 @@ class InsetsPolicy {
             // and we will dispatch the real visibility of status bar to the client.
             return mHidingPermanentControlTarget;
         }
+        if (focusedWin != null && focusedWin.getTask() != null
+                && focusedWin.getTask().isAxFlexibleTask()
+                && mPolicy.getTopFullscreenOpaqueWindow() != null
+                && (notificationShade == null || !notificationShade.canReceiveKeys())) {
+            return mPolicy.getTopFullscreenOpaqueWindow();
+        }
         if (!canBeTopFullscreenOpaqueWindow(focusedWin)
                 && mPolicy.topAppHidesSystemBar(Type.statusBars())
                 && (notificationShade == null || !notificationShade.canReceiveKeys())) {
@@ -800,6 +806,12 @@ class InsetsPolicy {
             return mHidingPermanentControlTarget;
         }
         final WindowState notificationShade = mPolicy.getNotificationShade();
+        if (focusedWin != null && focusedWin.getTask() != null
+                && focusedWin.getTask().isAxFlexibleTask()
+                && mPolicy.getTopFullscreenOpaqueWindow() != null
+                && (notificationShade == null || !notificationShade.canReceiveKeys())) {
+            return mPolicy.getTopFullscreenOpaqueWindow();
+        }
         if (!canBeTopFullscreenOpaqueWindow(focusedWin)
                 && mPolicy.topAppHidesSystemBar(Type.navigationBars())
                 && (notificationShade == null || !notificationShade.canReceiveKeys())) {

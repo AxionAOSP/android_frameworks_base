@@ -9466,6 +9466,25 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
+    public void notifyFlexibleTaskInsetsChanged(int rootTaskId, int leafTaskId) {
+        synchronized (mGlobalLock) {
+            Task target = leafTaskId > 0 ? mRoot.anyTaskForId(leafTaskId) : null;
+            if (target == null && rootTaskId > 0) {
+                target = mRoot.anyTaskForId(rootTaskId);
+            }
+            if (target == null) {
+                return;
+            }
+            final Task root = target.getRootTask() != null ? target.getRootTask() : target;
+            final ArraySet<WindowState> changedWindows = new ArraySet<>();
+            root.forAllWindows(changedWindows::add, true /* topToBottom */);
+            final DisplayContent dc = root.getDisplayContent();
+            if (dc != null && !changedWindows.isEmpty()) {
+                dc.getInsetsStateController().notifyInsetsChanged(changedWindows);
+            }
+        }
+    }
+
     private boolean shouldDelayTouchOutside(InputTarget t) {
         final ActivityRecord activity = t.getActivityRecord();
         final Task task = activity != null ? activity.getTask() : null;

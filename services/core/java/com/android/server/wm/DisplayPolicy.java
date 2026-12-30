@@ -1656,6 +1656,7 @@ public class DisplayPolicy {
 
         // Check if the freeform window overlaps with the navigation bar area.
         if (!mIsFreeformWindowOverlappingWithNavBar && win.inFreeformWindowingMode()
+                && !isAxFlexibleWindow(win)
                 && win.mActivityRecord != null && isOverlappingWithNavBar(win)) {
             mIsFreeformWindowOverlappingWithNavBar = true;
         }
@@ -1724,13 +1725,14 @@ public class DisplayPolicy {
             }
 
             if (appWindow && attached == null && attrs.isFullscreen()
+                    && !isAxFlexibleWindow(win)
                     && (fl & FLAG_ALLOW_LOCK_WHILE_SCREEN_ON) != 0) {
                 mAllowLockscreenWhenOn = true;
             }
         }
 
         // Check the windows that overlap with system bars to determine system bars' appearance.
-        if ((appWindow && attached == null && attrs.isFullscreen())
+        if ((appWindow && attached == null && attrs.isFullscreen() && !isAxFlexibleWindow(win))
                 || attrs.type == TYPE_VOICE_INTERACTION) {
 
             // If this is the exiting starting window, don't let it control the system bars.
@@ -2689,6 +2691,11 @@ public class DisplayPolicy {
         updateSystemBarAttributes();
     }
 
+    private static boolean isAxFlexibleWindow(@Nullable WindowState win) {
+        final Task task = win != null ? win.getTask() : null;
+        return task != null && task.isAxFlexibleTask();
+    }
+
     private boolean fillsDisplayWindowingMode(@NonNull WindowState win) {
         if (!WindowConfiguration.inMultiWindowMode(win.getWindowingMode())) {
             // Always accept the window not in multi-window mode.
@@ -2697,6 +2704,9 @@ public class DisplayPolicy {
         // Accept the window in multi-window mode only if its task fills the display.
         // e.g., A maximized free-form window.
         final Task task = win.getTask();
+        if (task != null && task.isAxFlexibleTask()) {
+            return false;
+        }
         final Rect bounds = task != null ? task.getBounds() : win.getBounds();
         return bounds.equals(mDisplayContent.getBounds());
     }
@@ -2709,6 +2719,9 @@ public class DisplayPolicy {
         // Accept the app in multi-window mode only if its task fills the display.
         // e.g., A maximized free-form window.
         final Task task = app.getTask();
+        if (task != null && task.isAxFlexibleTask()) {
+            return false;
+        }
         final Rect bounds = task != null ? task.getBounds() : app.getBounds();
         return bounds.equals(mDisplayContent.getBounds());
     }
@@ -2883,11 +2896,12 @@ public class DisplayPolicy {
                 ENABLE_RESTRICT_FREEFORM_HIDDEN_SYSTEM_BARS_TO_FILLING_TASKS.isTrue()
                         ? defaultTaskDisplayArea.getTask(task ->
                                 task.getWindowingMode() == WINDOWING_MODE_FREEFORM
+                                && !task.isAxFlexibleTask()
                                 // Must be filling to avoid container-only roots, such as
                                 // created-by-organizer desk roots.
                                 && task.hasFillingContent())
-                        : defaultTaskDisplayArea
-                                .getTopRootTaskInWindowingMode(WINDOWING_MODE_FREEFORM);
+                        : defaultTaskDisplayArea.getRootTask(task ->
+                                task.inFreeformWindowingMode() && !task.isAxFlexibleTask());
         final boolean freeformRootTaskVisible = topFreeformTask != null
                 && topFreeformTask.isVisible();
         final boolean inNonFullscreenFreeformMode = freeformRootTaskVisible
