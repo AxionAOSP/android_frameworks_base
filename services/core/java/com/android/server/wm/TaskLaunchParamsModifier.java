@@ -158,7 +158,8 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
         // source is a freeform window in a fullscreen display launching an activity on the same
         // display.
         if (launchMode == WINDOWING_MODE_UNDEFINED
-                && canInheritWindowingModeFromSource(display, suggestedDisplayArea, source, task)) {
+                && canInheritWindowingModeFromSource(
+                        display, suggestedDisplayArea, source, task, root)) {
             // The source's windowing mode may be different from its task, e.g. activity is set
             // to fullscreen and its task is pinned windowing mode when the activity is entering
             // pip.
@@ -394,6 +395,21 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
                 // an existing task.
                 adjustBoundsToAvoidConflictInDisplayArea(taskDisplayArea, outParams.mBounds);
             }
+        } else if (source != null && source.getTask() != null
+                && isPhoneFlexibleSourceTask(source.getTask())
+                && resolvedMode == WINDOWING_MODE_FREEFORM) {
+            if (task != null && task.isAxFlexibleTask()) {
+                final Task existingRoot = task.getRootTask();
+                if (existingRoot != null && !existingRoot.getBounds().isEmpty()) {
+                    outParams.mBounds.set(existingRoot.getBounds());
+                }
+            } else {
+                final boolean targetLand = root != null && root.info != null
+                        && ActivityInfo.isFixedOrientationLandscape(root.info.screenOrientation);
+                final Rect displayBounds = display.getBounds();
+                outParams.mBounds.set(android.view.AxFreeformWindowingHelper.getLogicalTaskBounds(
+                        displayBounds.width(), displayBounds.height(), targetLand));
+            }
         } else if (task == null || !task.hasOverrideBounds()) {
             if (source != null && source.inFreeformWindowingMode()
                     && resolvedMode == WINDOWING_MODE_FREEFORM
@@ -425,9 +441,81 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
      * @param targetTask the task being launched, or null if creating a new task.
      * @return true if the target task can inherit the source's windowing mode, false otherwise.
      */
+    private static boolean isPhoneFlexibleSourceTask(@Nullable Task sourceTask) {
+        if (sourceTask == null || !sourceTask.inFreeformWindowingMode()) {
+            return false;
+        }
+        if (sourceTask.isAxFlexibleTask()) {
+            return true;
+        }
+        return sourceTask.getDisplayId() == android.view.Display.DEFAULT_DISPLAY
+                && (sourceTask.mDisplayContent == null
+                        || !sourceTask.mDisplayContent.getDisplayPolicy().isAxPcModeEnabled());
+    }
+
+    static boolean canLinkIntoAxFlexibleRoot(@Nullable ActivityRecord source,
+            @Nullable ActivityRecord targetActivity, @Nullable Task targetTask) {
+        if (source == null || !isPhoneFlexibleSourceTask(source.getTask())) {
+            return false;
+        }
+        if (targetActivity != null) {
+            final int actType = targetActivity.getActivityType();
+            if (actType != WindowConfiguration.ACTIVITY_TYPE_STANDARD
+                    && actType != WindowConfiguration.ACTIVITY_TYPE_UNDEFINED) {
+                return false;
+            }
+            if (targetActivity.isActivityTypeHomeOrRecents()) {
+                return false;
+            }
+        }
+        if (targetTask != null) {
+            if (targetTask.isActivityTypeHomeOrRecents()
+                    || targetTask.getWindowingMode() == WINDOWING_MODE_PINNED) {
+                return false;
+            }
+            if (!targetTask.isAxFlexibleTask() && targetTask.isVisible()) {
+                return false;
+            }
+        }
+        final boolean isResolver = targetActivity != null
+                && targetActivity.isResolverOrDelegateActivity();
+        final String targetPkg = targetActivity != null ? targetActivity.packageName
+                : (targetTask != null ? targetTask.getBasePackageName() : null);
+        if (!isResolver && targetPkg != null
+                && android.view.AxFreeformWindowingHelper.isPackageBlacklisted(targetPkg)) {
+            return false;
+        }
+        final android.content.ComponentName targetComp = targetActivity != null
+                ? targetActivity.mActivityComponent
+                : (targetTask != null ? targetTask.realActivity : null);
+        if (isInCallOrExcludedLinkComponent(targetComp)) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isInCallOrExcludedLinkComponent(
+            @Nullable android.content.ComponentName comp) {
+        if (comp == null) return false;
+        final String pkg = comp.getPackageName();
+        if ("com.android.applocker".equals(pkg) || "com.android.axion.sandbox".equals(pkg)) {
+            return true;
+        }
+        final String cls = comp.getClassName();
+        if (cls == null || cls.isEmpty()) return false;
+        return cls.contains("InCallActivity")
+                || cls.contains(".incallui.")
+                || cls.contains("VoipActivity")
+                || cls.contains("VoipCallActivity")
+                || cls.contains("WebRtcCallActivity")
+                || cls.endsWith(".CallActivity")
+                || cls.contains("AnswerActivity")
+                || cls.contains("ZmConfPipActivity");
+    }
+
     private boolean canInheritWindowingModeFromSource(@NonNull DisplayContent display,
             TaskDisplayArea suggestedDisplayArea, @Nullable ActivityRecord source,
-            @Nullable Task targetTask) {
+            @Nullable Task targetTask, @Nullable ActivityRecord targetActivity) {
         if (source == null || source.getTask() == null) {
             return false;
         }
@@ -439,11 +527,8 @@ class TaskLaunchParamsModifier implements LaunchParamsModifier {
             return false;
         }
 
-        // Do not spawn unmanaged raw AOSP freeform root tasks when a leash-scaled phone flexible
-        // window opens an external app via FLAG_ACTIVITY_NEW_TASK; same-task sub-activities stay
-        // inside the organizer RootTask via isNonRootLeafTask inheritance.
-        if (source.getTask().isAxFlexibleTask()
-                && (targetTask == null || !targetTask.isAxFlexibleTask())) {
+        if (isPhoneFlexibleSourceTask(source.getTask())
+                && !canLinkIntoAxFlexibleRoot(source, targetActivity, targetTask)) {
             return false;
         }
 

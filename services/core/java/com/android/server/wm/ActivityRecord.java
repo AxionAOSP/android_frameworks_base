@@ -3234,7 +3234,8 @@ final class ActivityRecord extends WindowToken {
      * this Task from entering PiP.
      */
     boolean canEnterPictureInPicture() {
-        return supportsPictureInPicture() && (task == null || !task.isDisablePip());
+        return supportsPictureInPicture()
+                && (task == null || (!task.isDisablePip() && !task.isAxFlexibleTask()));
     }
 
     boolean supportsFreeform() {

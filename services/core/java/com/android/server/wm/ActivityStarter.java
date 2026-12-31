@@ -2149,6 +2149,9 @@ class ActivityStarter {
         if (mDoResume) {
             if (!avoidMoveToFront()) {
                 mTargetRootTask.getRootTask().moveToFront("reuseOrNewTask", targetTask);
+                if (!newTask) {
+                    notifyFlexibleTargetActivatedIfNeeded(targetTask);
+                }
 
                 final boolean launchBehindDream;
                 final TaskDisplayArea tda = mTargetRootTask.getTaskDisplayArea();
@@ -2552,6 +2555,7 @@ class ActivityStarter {
         }
 
         mLastStartActivityRecord = targetTaskTop;
+        notifyFlexibleTargetActivatedIfNeeded(targetTask);
         return mMovedToFront ? START_TASK_TO_FRONT : START_DELIVERED_TO_TOP;
     }
 
@@ -2600,6 +2604,7 @@ class ActivityStarter {
         // reusing 'top'. Fields in mStartActivity may not be fully initialized.
         mSupervisor.handleNonResizableTaskIfNeeded(top.getTask(),
                 mLaunchParams.mWindowingMode, mPreferredTaskDisplayArea, topRootTask);
+        notifyFlexibleTargetActivatedIfNeeded(top.getTask());
 
         return START_DELIVERED_TO_TOP;
     }
@@ -3171,7 +3176,9 @@ class ActivityStarter {
             if (Flags.fixBalReparentExistingTask() && mBalVerdict.blocks()) {
                 // Stays on the same root task if the activity launch is not allowed.
                 mTargetRootTask = origRootTask;
-            } else if (mSourceRecord != null && mSourceRecord.mLaunchRootTask != null && !mStartActivity.isActivityTypeHomeOrRecents()) {
+            } else if (mSourceRecord != null && mSourceRecord.mLaunchRootTask != null
+                    && !mStartActivity.isActivityTypeHomeOrRecents()
+                    && shouldInheritLaunchRootFromSource(intentTask)) {
                 // Inherit the target-root-task from source to ensure trampoline activities will be
                 // launched into the same root task.
                 mTargetRootTask = Task.fromWindowContainerToken(mSourceRecord.mLaunchRootTask);
@@ -3265,6 +3272,32 @@ class ActivityStarter {
         mTargetRootTask = intentActivity.getRootTask();
         mSupervisor.handleNonResizableTaskIfNeeded(intentTask, WINDOWING_MODE_UNDEFINED,
                 mRootWindowContainer.getDefaultTaskDisplayArea(), mTargetRootTask);
+    }
+
+    private void notifyFlexibleTargetActivatedIfNeeded(@Nullable Task activatedTask) {
+        if (activatedTask == null || !mDoResume || avoidMoveToFront()
+                || !activatedTask.isAxFlexibleTask()) {
+            return;
+        }
+        final Task targetRoot = activatedTask.getRootTask();
+        if (targetRoot == null || !targetRoot.mCreatedByOrganizer) {
+            return;
+        }
+        final Task sourceRoot = (mSourceRecord != null && mSourceRecord.getTask() != null)
+                ? mSourceRecord.getTask().getRootTask() : null;
+        if (sourceRoot == targetRoot) {
+            return;
+        }
+        com.android.server.axfreeform.AxFreeformService.onFlexibleTaskActivated(
+                activatedTask.mTaskId);
+    }
+
+    private boolean shouldInheritLaunchRootFromSource(@Nullable Task candidateTask) {
+        if (mSourceRecord == null || mSourceRecord.getTask() == null
+                || !mSourceRecord.getTask().isAxFlexibleTask()) {
+            return true;
+        }
+        return candidateTask != null && candidateTask == mSourceRecord.getTask();
     }
 
     private void resumeTargetRootTaskIfNeeded() {

@@ -1764,11 +1764,14 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     boolean forAllActivities(Predicate<ActivityRecord> callback, boolean traverseTopToBottom) {
         if (traverseTopToBottom) {
             for (int i = mChildren.size() - 1; i >= 0; --i) {
+                if (i >= mChildren.size()) {
+                    i = mChildren.size() - 1;
+                    if (i < 0) break;
+                }
                 if (mChildren.get(i).forAllActivities(callback, traverseTopToBottom)) return true;
             }
         } else {
-            final int count = mChildren.size();
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < mChildren.size(); i++) {
                 if (mChildren.get(i).forAllActivities(callback, traverseTopToBottom)) return true;
             }
         }
@@ -1783,11 +1786,14 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     void forAllActivities(Consumer<ActivityRecord> callback, boolean traverseTopToBottom) {
         if (traverseTopToBottom) {
             for (int i = mChildren.size() - 1; i >= 0; --i) {
+                if (i >= mChildren.size()) {
+                    i = mChildren.size() - 1;
+                    if (i < 0) break;
+                }
                 mChildren.get(i).forAllActivities(callback, traverseTopToBottom);
             }
         } else {
-            final int count = mChildren.size();
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < mChildren.size(); i++) {
                 mChildren.get(i).forAllActivities(callback, traverseTopToBottom);
             }
         }
@@ -1814,14 +1820,17 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
             boolean[] boundaryFound) {
         if (traverseTopToBottom) {
             for (int i = mChildren.size() - 1; i >= 0; --i) {
+                if (i >= mChildren.size()) {
+                    i = mChildren.size() - 1;
+                    if (i < 0) break;
+                }
                 if (processForAllActivitiesWithBoundary(callback, boundary, includeBoundary,
                         traverseTopToBottom, boundaryFound, mChildren.get(i))) {
                     return true;
                 }
             }
         } else {
-            final int count = mChildren.size();
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < mChildren.size(); i++) {
                 if (processForAllActivitiesWithBoundary(callback, boundary, includeBoundary,
                         traverseTopToBottom, boundaryFound, mChildren.get(i))) {
                     return true;
