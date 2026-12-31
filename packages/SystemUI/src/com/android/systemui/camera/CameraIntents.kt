@@ -16,6 +16,7 @@
 
 package com.android.systemui.camera
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -50,6 +51,7 @@ class CameraIntents {
         fun getInsecureCameraIntent(context: Context, userId: Int): Intent {
             val intent = Intent(DEFAULT_INSECURE_CAMERA_INTENT_ACTION)
             getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
+            resolveSinglePackageComponent(context, intent, userId)
             return intent
         }
 
@@ -57,7 +59,40 @@ class CameraIntents {
         fun getSecureCameraIntent(context: Context, userId: Int): Intent {
             val intent = Intent(DEFAULT_SECURE_CAMERA_INTENT_ACTION)
             getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
+            resolveSinglePackageComponent(context, intent, userId)
             return intent.addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+        }
+
+        private fun resolveSinglePackageComponent(context: Context, intent: Intent, userId: Int) {
+            val pm = context.packageManager
+            val flags =
+                PackageManager.MATCH_DEFAULT_ONLY or
+                    PackageManager.MATCH_DIRECT_BOOT_AWARE or
+                    PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+            val candidates = pm.queryIntentActivitiesAsUser(intent, flags, userId)
+            if (candidates.size <= 1) {
+                return
+            }
+            val resolvedInfo = pm.resolveActivityAsUser(intent, flags, userId)?.activityInfo
+            if (
+                resolvedInfo != null &&
+                    candidates.any {
+                        it.activityInfo.packageName == resolvedInfo.packageName &&
+                            it.activityInfo.name == resolvedInfo.name
+                    }
+            ) {
+                return
+            }
+            val singlePkg = candidates[0].activityInfo.packageName
+            if (candidates.any { it.activityInfo.packageName != singlePkg }) {
+                return
+            }
+            val primary =
+                candidates.firstOrNull {
+                    !it.activityInfo.name.contains("Assistant", ignoreCase = true)
+                } ?: candidates[0]
+            intent.component =
+                ComponentName(primary.activityInfo.packageName, primary.activityInfo.name)
         }
 
         @JvmStatic
