@@ -322,7 +322,36 @@ open class ThemedBatteryDrawable(private val context: Context, frameColor: Int) 
                     c.drawPath(scaledPlus, errorPaint)
                 }
             } else {
-                c.drawPath(levelPath, errorPaint)
+                if ((powerSaveFillColorOverride ushr 24) == 0) {
+                    c.save()
+                    if (dualTone) {
+                        if (horizontalFill) {
+                            if (reverseFill) {
+                                c.clipRect(
+                                        bounds.right - bounds.width() * fillFraction,
+                                        0f,
+                                        bounds.right.toFloat(),
+                                        bounds.bottom.toFloat())
+                            } else {
+                                c.clipRect(0f, 0f,
+                                        bounds.width() * fillFraction,
+                                        bounds.bottom.toFloat())
+                            }
+                        } else {
+                            c.clipRect(0f,
+                                    bounds.bottom - bounds.height() * fillFraction,
+                                    bounds.right.toFloat(),
+                                    bounds.bottom.toFloat())
+                        }
+                        c.drawPath(unifiedPath, errorPaint)
+                    } else {
+                        if (!fillRect.isEmpty) {
+                            c.clipPath(scaledFill)
+                        }
+                        c.drawPath(levelPath, errorPaint)
+                    }
+                    c.restore()
+                }
                 if (!showPercent) {
                     fillPaint.color = fillColor
                     c.drawPath(scaledPlus, fillPaint)

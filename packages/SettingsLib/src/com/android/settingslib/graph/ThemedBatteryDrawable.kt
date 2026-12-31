@@ -245,7 +245,12 @@ open class ThemedBatteryDrawable(private val context: Context, frameColor: Int) 
             }
         } else if (powerSaveEnabled) {
             // If power save is enabled draw the level path with colorError
+            c.save()
+            if (!fillRect.isEmpty) {
+                c.clipPath(scaledFill)
+            }
             c.drawPath(levelPath, errorPaint)
+            c.restore()
             // And draw the plus sign on top of the fill
             fillPaint.color = fillColor
             c.drawPath(scaledPlus, fillPaint)
