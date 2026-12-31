@@ -1497,7 +1497,11 @@ public class NotificationStackScrollLayout
         mAmbientState.setCurrentScrollVelocity(mScroller.isFinished()
                 ? 0
                 : mScroller.getCurrVelocity());
+        final float prevFooterEnd = mAmbientState.getAlgorithmFooterEnd();
         mStackScrollAlgorithm.resetViewStates(mAmbientState, getSpeedBumpIndex());
+        if (Float.compare(prevFooterEnd, mAmbientState.getAlgorithmFooterEnd()) != 0) {
+            updateScrollability();
+        }
         if (!isCurrentlyAnimating() && !mNeedsAnimation) {
             applyCurrentState();
         } else {
@@ -2827,6 +2831,14 @@ public class NotificationStackScrollLayout
         // In current design, it only use the top HUN to treat all of HUNs
         // although there are more than one HUNs
         int contentHeight = getContentHeight();
+        if (isExpanded() && mFooterView != null && mFooterView.getVisibility() != View.GONE
+                && !mFooterView.shouldBeHidden() && mAmbientState.getAlgorithmFooterEnd() > 0f) {
+            int requiredFooterHeight = (int) Math.ceil(
+                    Math.max(getIntrinsicPadding(), getTopPadding())
+                            + mAmbientState.getAlgorithmFooterEnd()
+                            + getEmptyBottomMarginInternal());
+            contentHeight = Math.max(contentHeight, requiredFooterHeight);
+        }
         if (!isExpanded() && mInHeadsUpPinnedMode) {
             contentHeight = mHeadsUpInset + getTopHeadsUpPinnedHeight();
         }
@@ -6163,20 +6175,24 @@ public class NotificationStackScrollLayout
             }
 
             if (view instanceof ExpandableNotificationRow parent) {
-                if (isVisible(parent) && includeChildInClearAll(parent, selection)) {
-                    viewsToHide.add(parent);
-                }
-
-                if (areChildrenVisible(parent)) {
-                    for (ExpandableNotificationRow child : parent.getAttachedChildren()) {
-                        if (isVisible(child) && includeChildInClearAll(child, selection)) {
-                            viewsToHide.add(child);
-                        }
-                    }
-                }
+                collectVisibleRowsToAnimateAway(parent, selection, viewsToHide);
             }
         }
         return viewsToHide;
+    }
+
+    private void collectVisibleRowsToAnimateAway(
+            ExpandableNotificationRow parent,
+            @SelectedRows int selection,
+            ArrayList<View> out) {
+        if (isVisible(parent) && includeChildInClearAll(parent, selection)) {
+            out.add(parent);
+        }
+        if (areChildrenVisible(parent)) {
+            for (ExpandableNotificationRow child : parent.getAttachedChildren()) {
+                collectVisibleRowsToAnimateAway(child, selection, out);
+            }
+        }
     }
 
     private ArrayList<ExpandableNotificationRow> getRowsToDismissInBackend(
@@ -6189,19 +6205,24 @@ public class NotificationStackScrollLayout
             if (!(view instanceof ExpandableNotificationRow parent)) {
                 continue;
             }
-            if (includeChildInClearAll(parent, selection)) {
-                viewsToRemove.add(parent);
-            }
-            List<ExpandableNotificationRow> children = parent.getAttachedChildren();
-            if (isVisibleOrIsVisibleInShelf(parent) && children != null) {
-                for (ExpandableNotificationRow child : children) {
-                    if (includeChildInClearAll(parent, selection)) {
-                        viewsToRemove.add(child);
-                    }
-                }
-            }
+            collectRowsToDismissInBackend(parent, selection, viewsToRemove);
         }
         return viewsToRemove;
+    }
+
+    private void collectRowsToDismissInBackend(
+            ExpandableNotificationRow parent,
+            @SelectedRows int selection,
+            ArrayList<ExpandableNotificationRow> out) {
+        if (includeChildInClearAll(parent, selection)) {
+            out.add(parent);
+        }
+        List<ExpandableNotificationRow> children = parent.getAttachedChildren();
+        if (isVisibleOrIsVisibleInShelf(parent) && children != null) {
+            for (ExpandableNotificationRow child : children) {
+                collectRowsToDismissInBackend(child, selection, out);
+            }
+        }
     }
 
     /** Clear all clearable notifications when the user requests it. */
@@ -6213,6 +6234,63 @@ public class NotificationStackScrollLayout
     public void clearSilentNotifications(boolean closeShade,
             boolean hideSilentSection) {
         clearNotifications(ROWS_GENTLE, closeShade, hideSilentSection);
+    }
+
+    /** Clear all clearable notifications inside a specific bundle row. */
+    public void clearBundleNotifications(@NonNull ExpandableNotificationRow bundleRow) {
+        if (!NotificationBundleUi.isEnabled() || !bundleRow.isBundle()) {
+            return;
+        }
+        final ArrayList<View> viewsToAnimateAway = new ArrayList<>();
+        collectVisibleRowsToAnimateAway(bundleRow, ROWS_ALL, viewsToAnimateAway);
+
+        boolean hasOtherClearableOrVisibleNotifs = !canChildBeCleared(bundleRow);
+        if (!hasOtherClearableOrVisibleNotifs) {
+            final int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                final View child = getChildAt(i);
+                if (child != bundleRow
+                        && child instanceof ExpandableNotificationRow otherRow
+                        && otherRow.getVisibility() != View.GONE) {
+                    hasOtherClearableOrVisibleNotifs = true;
+                    break;
+                }
+            }
+        }
+        final boolean closeShade = !hasOtherClearableOrVisibleNotifs;
+        final Runnable dismissRunnable = bundleRow.getEntryAdapter().registerFutureDismissal();
+        final Consumer<Boolean> finishDismiss = (cancelled) -> {
+            if (cancelled) {
+                post(() -> {
+                    InteractionJankMonitor.getInstance().end(CUJ_SHADE_CLEAR_ALL);
+                    dismissRunnable.run();
+                });
+            } else {
+                InteractionJankMonitor.getInstance().end(CUJ_SHADE_CLEAR_ALL);
+                dismissRunnable.run();
+            }
+        };
+        if (viewsToAnimateAway.isEmpty()) {
+            dismissRunnable.run();
+            if (closeShade && mClearAllFinishedWhilePanelExpandedRunnable != null) {
+                mClearAllFinishedWhilePanelExpandedRunnable.run();
+            }
+            return;
+        }
+        setClearAllInProgress(true);
+        mShadeNeedsToClose = closeShade;
+        InteractionJankMonitor.getInstance().begin(this, CUJ_SHADE_CLEAR_ALL);
+        final int rowDelayDecrement = 5;
+        int currentDelay = 60;
+        int totalDelay = 0;
+        final int numItems = viewsToAnimateAway.size();
+        for (int i = numItems - 1; i >= 0; i--) {
+            View view = viewsToAnimateAway.get(i);
+            Consumer<Boolean> endRunnable = (i == 0) ? finishDismiss : null;
+            dismissViewAnimated(view, endRunnable, totalDelay, ANIMATION_DURATION_SWIPE);
+            currentDelay = Math.max(30, currentDelay - rowDelayDecrement);
+            totalDelay += currentDelay;
+        }
     }
 
     /**
@@ -6238,6 +6316,9 @@ public class NotificationStackScrollLayout
         };
         if (viewsToAnimateAway.isEmpty()) {
             dismissInBackend.accept(true);
+            if (closeShade && mClearAllFinishedWhilePanelExpandedRunnable != null) {
+                mClearAllFinishedWhilePanelExpandedRunnable.run();
+            }
             return;
         }
         // Disable normal animations

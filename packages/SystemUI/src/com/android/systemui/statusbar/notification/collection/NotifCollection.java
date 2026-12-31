@@ -1306,30 +1306,45 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
         protected void onUiCancel() {
             final ArrayList<EntryWithDismissStats> toDismiss = new ArrayList<>();
             for (ListEntry child : mBundleEntry.getChildren()) {
+                if (child instanceof GroupEntry groupEntry) {
+                    boolean allGroupChildrenDismissable = true;
+                    for (NotificationEntry groupChild : groupEntry.getChildren()) {
+                        if (isDismissable(groupChild)) {
+                            addEntryToDismiss(toDismiss, groupChild, "entry");
+                        } else {
+                            allGroupChildrenDismissable = false;
+                        }
+                    }
+                    final NotificationEntry groupSummary = groupEntry.getSummary();
+                    if (allGroupChildrenDismissable && groupSummary != null
+                            && isDismissable(groupSummary)) {
+                        addEntryToDismiss(toDismiss, groupSummary, "summary");
+                    }
+                    continue;
+                }
                 final NotificationEntry childEntry = child.getRepresentativeEntry();
-                if (childEntry == null) {
+                if (childEntry == null || !isDismissable(childEntry)) {
                     continue;
                 }
                 // dismiss the summary (if it exists)
                 final NotificationEntry summaryToDismiss = fetchSummaryToDismiss(childEntry);
                 if (summaryToDismiss != null) {
-                    mLogger.logBundleDismissal(this, summaryToDismiss, "summary");
-                    final DismissedByUserStats stats =
-                            mStatsCreator.createDismissedByUserStats(summaryToDismiss);
-                    final EntryWithDismissStats entryAndStats =
-                            new EntryWithDismissStats(null, stats,
-                                    summaryToDismiss.getKey(), summaryToDismiss.hashCode());
-                    toDismiss.add(entryAndStats);
+                    addEntryToDismiss(toDismiss, summaryToDismiss, "summary");
                 }
-                mLogger.logBundleDismissal(this, childEntry, "entry");
-                final DismissedByUserStats stats =
-                        mStatsCreator.createDismissedByUserStats(childEntry);
-                final EntryWithDismissStats entryAndStats =
-                        new EntryWithDismissStats(null, stats, childEntry.getKey(),
-                                childEntry.hashCode());
-                toDismiss.add(entryAndStats);
+                addEntryToDismiss(toDismiss, childEntry, "entry");
             }
-            dismissNotifications(toDismiss, /* fromBundle= */ true);
+            if (!toDismiss.isEmpty()) {
+                dismissNotifications(toDismiss, /* fromBundle= */ true);
+            }
+        }
+
+        private void addEntryToDismiss(
+                ArrayList<EntryWithDismissStats> out,
+                NotificationEntry entry,
+                String kind) {
+            mLogger.logBundleDismissal(this, entry, kind);
+            final DismissedByUserStats stats = mStatsCreator.createDismissedByUserStats(entry);
+            out.add(new EntryWithDismissStats(null, stats, entry.getKey(), entry.hashCode()));
         }
     }
 }

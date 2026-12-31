@@ -929,5 +929,16 @@ public class AmbientState implements Dumpable {
         pw.println("mZDistanceBetweenElements=" + mZDistanceBetweenElements);
         pw.println("mBaseZHeight=" + mBaseZHeight);
         pw.println("mIsClosing=" + mIsClosing);
+        pw.println("mAlgorithmFooterEnd=" + mAlgorithmFooterEnd);
+    }
+
+    private float mAlgorithmFooterEnd;
+
+    public float getAlgorithmFooterEnd() {
+        return mAlgorithmFooterEnd;
+    }
+
+    public void setAlgorithmFooterEnd(float footerEnd) {
+        mAlgorithmFooterEnd = footerEnd;
     }
 }

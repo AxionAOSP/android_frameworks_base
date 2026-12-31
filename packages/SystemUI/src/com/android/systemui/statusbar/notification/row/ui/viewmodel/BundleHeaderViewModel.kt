@@ -39,6 +39,9 @@ class BundleHeaderViewModel @AssistedInject constructor(private val interactor: 
     val numberOfChildren: Int?
         get() = interactor.numberOfChildren
 
+    val hasClearableChildren: Boolean
+        get() = interactor.hasClearableChildren
+
     val bundleIcon: Int
         get() = interactor.bundleIcon
 

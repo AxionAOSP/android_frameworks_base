@@ -45,6 +45,7 @@ import com.android.systemui.statusbar.notification.row.dagger.BundleRowComponent
 import com.android.systemui.statusbar.notification.row.dagger.ExpandableNotificationRowComponent
 import com.android.systemui.statusbar.notification.row.ui.viewmodel.BundleHeaderViewModel
 import com.android.systemui.statusbar.notification.stack.NotificationListContainer
+import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
 import com.android.systemui.util.time.SystemClock
 import dagger.Lazy
 import javax.inject.Inject
@@ -180,7 +181,12 @@ private fun HeaderComposeViewContent(
                 traceName = "BundleHeaderViewModel",
                 factory = bundleHeaderViewModelFactory,
             )
-        BundleHeader(viewModel)
+        BundleHeader(
+            viewModel = viewModel,
+            onClearClicked = {
+                (row.parent as? NotificationStackScrollLayout)?.clearBundleNotifications(row)
+            },
+        )
         DisposableEffect(viewModel) {
             row.setBundleHeaderViewModel(viewModel)
             row.setOnClickListener {

@@ -22,6 +22,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +30,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -90,7 +96,11 @@ object BundleHeader {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BundleHeader(viewModel: BundleHeaderViewModel, modifier: Modifier = Modifier) {
+fun BundleHeader(
+    viewModel: BundleHeaderViewModel,
+    modifier: Modifier = Modifier,
+    onClearClicked: (() -> Unit)? = null,
+) {
     val state =
         rememberMutableSceneTransitionLayoutState(
             initialScene = BundleHeader.Scenes.Collapsed,
@@ -174,7 +184,7 @@ fun BundleHeader(viewModel: BundleHeaderViewModel, modifier: Modifier = Modifier
                 BundleHeaderContent(viewModel, collapsed = true)
             }
             scene(BundleHeader.Scenes.Expanded) {
-                BundleHeaderContent(viewModel, collapsed = false)
+                BundleHeaderContent(viewModel, collapsed = false, onClearClicked = onClearClicked)
             }
         }
     }
@@ -203,6 +213,7 @@ private fun ContentScope.BundleHeaderContent(
     viewModel: BundleHeaderViewModel,
     collapsed: Boolean,
     modifier: Modifier = Modifier,
+    onClearClicked: (() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -240,6 +251,24 @@ private fun ContentScope.BundleHeaderContent(
                 BundlePreviewIcons(
                     previewDrawables = viewModel.previewIcons,
                     modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+
+        if (!collapsed && viewModel.hasClearableChildren && onClearClicked != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.padding(start = 4.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClearClicked),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.accessibility_clear_all),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

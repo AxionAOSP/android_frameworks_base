@@ -36,6 +36,8 @@ class BundleRepository(
 
     var numberOfChildren by mutableStateOf<Int?>(0)
 
+    var hasClearableChildren by mutableStateOf(false)
+
     /**
      * Cleared on bundle expand; does not update while expanded; updated while bundle is closed.
      * Guaranteed only one AppData per app, with timeAddedToBundle being the latest time that a

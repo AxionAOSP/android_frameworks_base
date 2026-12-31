@@ -219,7 +219,17 @@ constructor(
                 }
                 return count
             }
+            fun hasClearable(listEntries: List<ListEntry>): Boolean {
+                for (entry in listEntries) {
+                    when (entry) {
+                        is NotificationEntry -> if (entry.isClearable) return true
+                        is GroupEntry -> if (entry.children.any { it.isClearable }) return true
+                    }
+                }
+                return false
+            }
             bundleEntry.bundleRepository.numberOfChildren = countNotifications(bundleEntry.children)
+            bundleEntry.bundleRepository.hasClearableChildren = hasClearable(bundleEntry.children)
         }
     }
 

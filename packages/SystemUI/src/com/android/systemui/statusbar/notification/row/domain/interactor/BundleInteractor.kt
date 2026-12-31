@@ -60,6 +60,9 @@ constructor(
     val numberOfChildren: Int?
         get() = repository.numberOfChildren
 
+    val hasClearableChildren: Boolean
+        get() = repository.hasClearableChildren
+
     @get:DrawableRes
     val bundleIcon: Int
         get() = repository.bundleIcon
