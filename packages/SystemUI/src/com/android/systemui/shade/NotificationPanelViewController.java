@@ -1709,6 +1709,11 @@ public final class NotificationPanelViewController implements
 
     @Override
     public void startInputFocusTransfer() {
+        startInputFocusTransfer(Float.NaN);
+    }
+
+    @Override
+    public void startInputFocusTransfer(float startX) {
         if (!mCommandQueue.panelsEnabled()) {
             return;
         }
@@ -1716,6 +1721,9 @@ public final class NotificationPanelViewController implements
             return;
         }
         mExpectingSynthesizedDown = true;
+        if (!Float.isNaN(startX)) {
+            mQsController.maybeExpandImmediateForWorkspace(startX);
+        }
         onTrackingStarted();
         updatePanelExpanded();
     }
@@ -1726,6 +1734,9 @@ public final class NotificationPanelViewController implements
             return;
         }
         if (mExpectingSynthesizedDown) {
+            if (mQsController.isWorkspacePullDownPositionHandled()) {
+                mQsController.resetWorkspaceQsExpandImmediate();
+            }
             mExpectingSynthesizedDown = false;
             collapse(false /* delayed */, 1.0f /* speedUpFactor */);
             onTrackingStopped(false);
@@ -1747,6 +1758,8 @@ public final class NotificationPanelViewController implements
             return;
         }
         if (mExpectingSynthesizedDown) {
+            mExpectingSynthesizedDown = false;
+            mQsController.clearWorkspacePullDownPositionHandled();
             // Window never will receive touch events that typically trigger haptic on open.
             maybeVibrateOnOpening(false /* openingWithTouch */);
             fling(velocity > 1f ? 1000f * velocity : 0  /* expand */);
@@ -2935,6 +2948,7 @@ public final class NotificationPanelViewController implements
     }
 
     void notifyExpandingFinished() {
+        mQsController.clearWorkspacePullDownPositionHandled();
         endClosing();
         if (mExpanding) {
             mExpanding = false;
@@ -4106,7 +4120,8 @@ public final class NotificationPanelViewController implements
                                 || ((openShadeWithoutHun || mAnimatingOnDown) && hAbs > touchSlop))
                                 && hAbs > Math.abs(x - mInitialExpandX)) {
                             cancelHeightAnimator();
-                            if (mPanelClosedOnDown && mQsController.isOpenQsEvent(event)) {
+                            if (mPanelClosedOnDown && !mQsController.isWorkspacePullDownPositionHandled()
+                                    && mQsController.isOpenQsEvent(event)) {
                                 mQsController.setExpandImmediate(true);
                                 setShowShelfOnly(true);
                                 mQsController.setListening(true);
@@ -4197,7 +4212,11 @@ public final class NotificationPanelViewController implements
             // without any ACTION_MOVE event.
             // In such case, simply expand the panel instead of being stuck at the bottom bar.
             if (mLastEventSynthesizedDown && event.getAction() == MotionEvent.ACTION_UP) {
+                boolean expandQsImmediate = mQsController.isExpandImmediate();
                 expand(true /* animate */);
+                if (expandQsImmediate && mQsController.isExpandImmediate()) {
+                    setShowShelfOnly(true);
+                }
             }
             initDownStates(event);
 

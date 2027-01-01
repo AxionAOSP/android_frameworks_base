@@ -79,6 +79,11 @@ interface ShadeViewController {
      */
     @Deprecated("No longer supported. Do not add new calls to this.") fun startInputFocusTransfer()
 
+    @Deprecated("No longer supported. Do not add new calls to this.")
+    fun startInputFocusTransfer(startX: Float) {
+        startInputFocusTransfer()
+    }
+
     /** Triggered when the input focus transfer was cancelled. */
     @Deprecated("No longer supported. Do not add new calls to this.") fun cancelInputFocusTransfer()
 

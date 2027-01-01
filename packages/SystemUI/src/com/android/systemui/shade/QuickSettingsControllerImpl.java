@@ -219,6 +219,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mCollapsedOnDown;
     private float mShadeExpandedHeight = 0;
     private boolean mLastShadeFlingWasExpanding;
+    private boolean mWorkspacePullDownPositionHandled;
 
     private float mInitialHeightOnTouch;
     private float mInitialTouchX;
@@ -642,29 +643,95 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         MotionEvent.BUTTON_SECONDARY) || event.isButtonPressed(
                         MotionEvent.BUTTON_TERTIARY));
 
-        final boolean separateShade = mAxQsShadePolicy.isSeparateShade();
-        final float w = separateShade
-                ? mPanelView.getMeasuredWidth()
-                : mQs.getView().getMeasuredWidth();
-        final float x = event.getX();
-        float region = w * 1.f / 4.f; // TODO overlay region fraction?
-        boolean showQsOverride = false;
-
-        if (separateShade) {
-            showQsOverride = mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
-        } else {
-            switch (mOneFingerQuickSettingsIntercept) {
-                case 1: // Right side pulldown
-                    showQsOverride = mQs.getView().isLayoutRtl() ? x < region : w - region < x;
-                    break;
-                case 2: // Left side pulldown
-                    showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
-                    break;
-            }
-        }
-        showQsOverride &= mBarState == StatusBarState.SHADE;
+        boolean showQsOverride = isQuickSettingsPulldownPosition(event.getX());
 
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;
+    }
+
+    private boolean isQuickSettingsPulldownPosition(float x) {
+        if (Float.isNaN(x) || mBarState != StatusBarState.SHADE) {
+            return false;
+        }
+        final boolean separateShade = mAxQsShadePolicy.isSeparateShade();
+        float w = separateShade
+                ? mPanelView.getMeasuredWidth()
+                : (mQs != null && mQs.getView() != null ? mQs.getView().getMeasuredWidth() : 0f);
+        if (w <= 0f) {
+            w = mPanelView.getMeasuredWidth();
+        }
+        if (w <= 0f) {
+            w = mPanelView.getWidth();
+        }
+        if (w <= 0f) {
+            w = mResources.getDisplayMetrics().widthPixels;
+        }
+        if (separateShade) {
+            return mAxQsShadePolicy.isSeparateQuickPanelGesture(x, w);
+        }
+        final float region = w * 1.f / 4.f;
+        final boolean isRtl = (mQs != null && mQs.getView() != null)
+                ? mQs.getView().isLayoutRtl()
+                : mPanelView.isLayoutRtl();
+        switch (mOneFingerQuickSettingsIntercept) {
+            case 1:
+                return isRtl ? x < region : w - region < x;
+            case 2:
+                return isRtl ? w - region < x : x < region;
+            default:
+                return false;
+        }
+    }
+
+    private void startQsExpandImmediate() {
+        mMetricsLogger.count(COUNTER_PANEL_OPEN_QS, 1);
+        if (mQs != null) {
+            mQs.setForceQsEvent(true);
+        }
+        setExpandImmediate(true);
+        mNotificationStackScrollLayoutController.setQuickQsHidden(true);
+        mNotificationStackScrollLayoutController.setShouldShowShelfOnly(!mSplitShadeEnabled);
+        if (mExpansionHeightSetToMaxListener != null) {
+            mExpansionHeightSetToMaxListener.onExpansionHeightSetToMax(false);
+        }
+
+        setListening(true);
+    }
+
+    boolean isWorkspacePullDownPositionHandled() {
+        return mWorkspacePullDownPositionHandled;
+    }
+
+    void clearWorkspacePullDownPositionHandled() {
+        mWorkspacePullDownPositionHandled = false;
+    }
+
+    boolean maybeExpandImmediateForWorkspace(float startX) {
+        if (Float.isNaN(startX)) {
+            return false;
+        }
+        mWorkspacePullDownPositionHandled = true;
+        if (mSplitShadeEnabled || !isExpansionEnabled()) {
+            return false;
+        }
+        if (isQuickSettingsPulldownPosition(startX)) {
+            startQsExpandImmediate();
+            return true;
+        }
+        if (mQs != null) {
+            mQs.setForceQsEvent(false);
+        }
+        mNotificationStackScrollLayoutController.setQuickQsHidden(false);
+        return false;
+    }
+
+    void resetWorkspaceQsExpandImmediate() {
+        mWorkspacePullDownPositionHandled = false;
+        setExpandImmediate(false);
+        if (mQs != null) {
+            mQs.setForceQsEvent(false);
+        }
+        mNotificationStackScrollLayoutController.setQuickQsHidden(false);
+        mNotificationStackScrollLayoutController.setShouldShowShelfOnly(false);
     }
 
     @Override
@@ -1822,21 +1889,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 && isFullyCollapsed && isExpansionEnabled()) {
             mTwoFingerExpandPossible = true;
         }
-        if (mTwoFingerExpandPossible && isOpenQsEvent(event) && (isInStatusBar || mInitialTouchY < mStatusBarMinHeight)) {
-            mMetricsLogger.count(COUNTER_PANEL_OPEN_QS, 1);
-            if (mQs != null) {
-                mQs.setForceQsEvent(true);
-            }
-            setExpandImmediate(true);
-            mNotificationStackScrollLayoutController.setQuickQsHidden(true);
-            mNotificationStackScrollLayoutController.setShouldShowShelfOnly(!mSplitShadeEnabled);
-            if (mExpansionHeightSetToMaxListener != null) {
-                mExpansionHeightSetToMaxListener.onExpansionHeightSetToMax(false);
-            }
-
-            // Normally, we start listening when the panel is expanded, but here we need to start
-            // earlier so the state is already up to date when dragging down.
-            setListening(true);
+        if (mTwoFingerExpandPossible && !mWorkspacePullDownPositionHandled && !isExpandImmediate()
+                && isOpenQsEvent(event) && (isInStatusBar || mInitialTouchY < mStatusBarMinHeight)) {
+            startQsExpandImmediate();
         }
         return false;
     }

@@ -209,4 +209,6 @@ interface ISystemUiProxy {
     const int WP_ZOOM_BASE_DEPTH = 5;
 
     oneway void setLauncherWallpaperZoom(int owner, float zoomOut) = 63;
+
+    oneway void onStatusBarTouchEventWithPosition(in MotionEvent event, float startX) = 64;
 }
